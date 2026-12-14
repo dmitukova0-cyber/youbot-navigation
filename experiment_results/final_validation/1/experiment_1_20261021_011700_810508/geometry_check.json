@@ -1,0 +1,6 @@
+{
+  "min_center_to_box": 0.6973103362888575,
+  "robot_radius": 0.4,
+  "min_footprint_clearance": 0.2973103362888575,
+  "max_lateral_deviation": 1.5002945085495802
+}

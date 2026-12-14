@@ -1,0 +1,141 @@
+[33m[WARN] [1789735341.211526302]: The root link base_footprint has an inertia specified in the URDF, but KDL does not support a root link with an inertia.  As a workaround, you can add an extra dummy link to your URDF.[0m
+[0m[INFO] [1789735341.666635257]: Finished loading Gazebo ROS API Plugin.[0m
+[0m[INFO] [1789735341.667781864]: waitForService: Service [/gazebo/set_physics_properties] has not been advertised, waiting...[0m
+[0m[INFO] [1789735344.219142857]: waitForService: Service [/gazebo/set_physics_properties] is now available.[0m
+[0m[INFO] [1789735344.237441944, 0.008000000]: Physics dynamic reconfigure ready.[0m
+Topic [//youbot/joint_cmd] is not valid.
+Service [//youbot/joint_cmd_req] is not valid.
+[31m[ERROR] [1789735344.618339495, 0.146000000]: DeleteModel: model [linear_test_object] does not exist[0m
+[INFO] [1789735341.559621, 0.000000]: Loading model XML from ros parameter youbot_description
+[INFO] [1789735341.562991, 0.000000]: Waiting for service /gazebo/spawn_urdf_model
+[INFO] [1789735344.280733, 0.047000]: Calling service /gazebo/spawn_urdf_model
+[INFO] [1789735344.618763, 0.146000]: Spawn status: SpawnModel: Successfully spawned entity
+[33m[WARN] [1789735344.866888078, 0.146000000]: PlanarMovePlugin (ns = /youbot/) missing <cmdTimeout>, defaults to -1.000000[0m
+[WARN] [1789735344.229732, 0.001000]: Gazebo model 'linear_test_object' is not available
+[INFO] [1789735341.585725, 0.000000]: Linear predictor: input=/tracked_object/position, fixed_frame=youbot/odom, horizon=3.0 s, step=0.2 s, alpha=0.30
+[INFO] [1789735345.100614, 0.346000]: First object measurement received; waiting to estimate velocity
+[INFO] [1789735345.150622, 0.396000]: Object: x=-2.000 y=1.000 | Velocity: vx=0.000 vy=0.000 | Prediction: t+1.0=(-2.000, 1.000), t+2.0=(-2.000, 1.000), t+3.0=(-2.000, 1.000)
+[INFO] [1789735346.201996, 1.446000]: Object: x=-1.451 y=1.000 | Velocity: vx=0.501 vy=0.000 | Prediction: t+1.0=(-0.949, 1.000), t+2.0=(-0.448, 1.000), t+3.0=(0.053, 1.000)
+[INFO] [1789735347.253527, 2.496000]: Object: x=-0.926 y=1.000 | Velocity: vx=0.500 vy=0.000 | Prediction: t+1.0=(-0.425, 1.000), t+2.0=(0.075, 1.000), t+3.0=(0.575, 1.000)
+[INFO] [1789735348.304191, 3.546000]: Object: x=-0.401 y=1.000 | Velocity: vx=0.500 vy=0.000 | Prediction: t+1.0=(0.100, 1.000), t+2.0=(0.600, 1.000), t+3.0=(1.100, 1.000)
+[INFO] [1789735349.306355, 4.547000]: Object: x=0.100 y=1.000 | Velocity: vx=0.500 vy=0.000 | Prediction: t+1.0=(0.600, 1.000), t+2.0=(1.100, 1.000), t+3.0=(1.600, 1.000)
+[INFO] [1789735350.357508, 5.597000]: Object: x=0.625 y=1.000 | Velocity: vx=0.500 vy=0.000 | Prediction: t+1.0=(1.125, 1.000), t+2.0=(1.625, 1.000), t+3.0=(2.125, 1.000)
+[INFO] [1789735351.408992, 6.647000]: Object: x=1.150 y=1.000 | Velocity: vx=0.500 vy=0.000 | Prediction: t+1.0=(1.650, 1.000), t+2.0=(2.150, 1.000), t+3.0=(2.650, 1.000)
+[INFO] [1789735352.460293, 7.697000]: Object: x=1.675 y=1.000 | Velocity: vx=0.500 vy=0.000 | Prediction: t+1.0=(2.175, 1.000), t+2.0=(2.675, 1.000), t+3.0=(3.175, 1.000)
+[INFO] [1789735353.510402, 8.747000]: Object: x=1.800 y=1.000 | Velocity: vx=-0.442 vy=0.000 | Prediction: t+1.0=(1.358, 1.000), t+2.0=(0.915, 1.000), t+3.0=(0.473, 1.000)
+[INFO] [1789735354.561918, 9.797000]: Object: x=1.275 y=1.000 | Velocity: vx=-0.500 vy=0.000 | Prediction: t+1.0=(0.775, 1.000), t+2.0=(0.275, 1.000), t+3.0=(-0.225, 1.000)
+[INFO] [1789735355.636892, 10.847000]: Object: x=0.750 y=1.000 | Velocity: vx=-0.500 vy=0.000 | Prediction: t+1.0=(0.250, 1.000), t+2.0=(-0.250, 1.000), t+3.0=(-0.751, 1.000)
+[INFO] [1789735356.707359, 11.897000]: Object: x=0.225 y=1.000 | Velocity: vx=-0.500 vy=0.000 | Prediction: t+1.0=(-0.275, 1.000), t+2.0=(-0.776, 1.000), t+3.0=(-1.276, 1.000)
+[INFO] [1789735357.778459, 12.947000]: Object: x=-0.300 y=1.000 | Velocity: vx=-0.500 vy=0.000 | Prediction: t+1.0=(-0.800, 1.000), t+2.0=(-1.301, 1.000), t+3.0=(-1.801, 1.000)
+[INFO] [1789735358.847556, 13.997000]: Object: x=-0.811 y=1.000 | Velocity: vx=-0.416 vy=0.000 | Prediction: t+1.0=(-1.227, 1.000), t+2.0=(-1.644, 1.000), t+3.0=(-2.060, 1.000)
+[INFO] [1789735345.101796, 0.347000]: Test object 'linear_test_object': 0.500 m/s between x=-2.0 and x=2.0
+[WARN] [1789735375.120162, 14.012000]: Controller Spawner error while taking down controllers: transport error completing service call: unable to receive data from sender, check sender's logs for details
+[INFO] [1789735341.545036, 0.000000]: Controller Spawner: Waiting for service controller_manager/load_controller
+[INFO] [1789735344.869067, 0.146000]: Controller Spawner: Waiting for service controller_manager/switch_controller
+[INFO] [1789735344.871438, 0.146000]: Controller Spawner: Waiting for service controller_manager/unload_controller
+[INFO] [1789735344.874233, 0.148000]: Loading controller: joint_state_controller
+[INFO] [1789735344.881872, 0.156000]: Controller Spawner: Loaded controllers: joint_state_controller
+[INFO] [1789735344.885897, 0.160000]: Started controllers: joint_state_controller
+[INFO] [1789735358.861415, 14.011000]: Shutting down spawner. Stopping and unloading controllers...
+[INFO] [1789735358.863423, 14.012000]: Stopping all controllers...
+[31m[youbot/joint_state_spawner-4] escalating to SIGTERM[0m
+[31m[gazebo-2] escalating to SIGTERM[0m
+... logging to /home/diana/.ros/log/634c13b0-b35e-11f1-b90b-adaeb1e898f7/roslaunch-cat2-4616.log
+Checking log directory for disk usage. This may take a while.
+Press Ctrl-C to interrupt
+Done checking log file disk usage. Usage is <1GB.
+]2;/home/diana/catkin_ws/src/youbot_training/launch/linear_prediction.launch
+[1mstarted roslaunch server http://cat2:41731/[0m
+
+SUMMARY
+========
+
+PARAMETERS
+ * /gazebo/enable_ros_network: True
+ * /gazebo_object_tracker/fixed_frame: youbot/odom
+ * /gazebo_object_tracker/publish_rate: 20.0
+ * /linear_predictor/fixed_frame: youbot/odom
+ * /linear_predictor/prediction_horizon: 3.0
+ * /linear_predictor/prediction_step: 0.2
+ * /linear_predictor/velocity_alpha: 0.3
+ * /moving_test_object/max_x: 2.0
+ * /moving_test_object/min_x: -2.0
+ * /moving_test_object/speed: 0.5
+ * /moving_test_object/y: 1.0
+ * /rosdistro: noetic
+ * /rosversion: 1.17.4
+ * /tf_prefix: youbot
+ * /use_sim_time: True
+ * /youbot/arm_joint_1_position_controller/joint: arm_joint_1
+ * /youbot/arm_joint_1_position_controller/pid/d: 2.0
+ * /youbot/arm_joint_1_position_controller/pid/p: 10.0
+ * /youbot/arm_joint_1_position_controller/type: effort_controller...
+ * /youbot/arm_joint_2_position_controller/joint: arm_joint_2
+ * /youbot/arm_joint_2_position_controller/pid/d: 2.0
+ * /youbot/arm_joint_2_position_controller/pid/p: 10.0
+ * /youbot/arm_joint_2_position_controller/type: effort_controller...
+ * /youbot/arm_joint_3_position_controller/joint: arm_joint_3
+ * /youbot/arm_joint_3_position_controller/pid/d: 2.0
+ * /youbot/arm_joint_3_position_controller/pid/p: 10.0
+ * /youbot/arm_joint_3_position_controller/type: effort_controller...
+ * /youbot/arm_joint_4_position_controller/joint: arm_joint_4
+ * /youbot/arm_joint_4_position_controller/pid/d: 2.0
+ * /youbot/arm_joint_4_position_controller/pid/p: 10.0
+ * /youbot/arm_joint_4_position_controller/type: effort_controller...
+ * /youbot/arm_joint_5_position_controller/joint: arm_joint_5
+ * /youbot/arm_joint_5_position_controller/pid/d: 2.0
+ * /youbot/arm_joint_5_position_controller/pid/p: 10.0
+ * /youbot/arm_joint_5_position_controller/type: effort_controller...
+ * /youbot/gripper_finger_joint_l_position_controller/joint: gripper_finger_jo...
+ * /youbot/gripper_finger_joint_l_position_controller/pid/d: 2.0
+ * /youbot/gripper_finger_joint_l_position_controller/pid/p: 10.0
+ * /youbot/gripper_finger_joint_l_position_controller/type: effort_controller...
+ * /youbot/gripper_finger_joint_r_position_controller/joint: gripper_finger_jo...
+ * /youbot/gripper_finger_joint_r_position_controller/pid/d: 2.0
+ * /youbot/gripper_finger_joint_r_position_controller/pid/p: 10.0
+ * /youbot/gripper_finger_joint_r_position_controller/type: effort_controller...
+ * /youbot/joint_state_controller/publish_rate: 20
+ * /youbot/joint_state_controller/type: joint_state_contr...
+ * /youbot/robot_description: <?xml version="1....
+ * /youbot/tf_prefix: youbot
+ * /youbot/youbot_description: <?xml version="1....
+ * /youbot_description: <?xml version="1....
+
+NODES
+  /
+    gazebo (gazebo_ros/gzserver)
+    gazebo_object_tracker (youbot_training/gazebo_object_tracker.py)
+    linear_predictor (youbot_training/linear_predictor.py)
+    moving_test_object (youbot_training/moving_test_object.py)
+  /youbot/
+    joint_state_spawner (controller_manager/spawner)
+    robot_state_publisher (robot_state_publisher/robot_state_publisher)
+    spawn_robot (gazebo_ros/spawn_model)
+
+auto-starting new master
+[1mprocess[master]: started with pid [4630][0m
+[1mROS_MASTER_URI=http://localhost:11311[0m
+]2;/home/diana/catkin_ws/src/youbot_training/launch/linear_prediction.launch http://localhost:11311
+[1msetting /run_id to 634c13b0-b35e-11f1-b90b-adaeb1e898f7[0m
+[1mprocess[rosout-1]: started with pid [4640][0m
+started core service [/rosout]
+[1mprocess[gazebo-2]: started with pid [4647][0m
+[1mprocess[youbot/spawn_robot-3]: started with pid [4651][0m
+[1mprocess[youbot/joint_state_spawner-4]: started with pid [4653][0m
+[1mprocess[youbot/robot_state_publisher-5]: started with pid [4654][0m
+[1mprocess[moving_test_object-6]: started with pid [4655][0m
+[1mprocess[gazebo_object_tracker-7]: started with pid [4656][0m
+[1mprocess[linear_predictor-8]: started with pid [4661][0m
+[1m[youbot/spawn_robot-3] process has finished cleanly
+log file: /home/diana/.ros/log/634c13b0-b35e-11f1-b90b-adaeb1e898f7/youbot-spawn_robot-3*.log[0m
+[linear_predictor-8] killing on exit
+[gazebo_object_tracker-7] killing on exit
+[moving_test_object-6] killing on exit
+[youbot/robot_state_publisher-5] killing on exit
+[youbot/joint_state_spawner-4] killing on exit
+[gazebo-2] killing on exit
+[rosout-1] killing on exit
+[master] killing on exit
+shutting down processing monitor...
+... shutting down processing monitor complete
+[1mdone[0m

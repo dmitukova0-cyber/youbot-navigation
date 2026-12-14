@@ -1,0 +1,104 @@
+[WARN] [1792520420.039118359]: The root link base_footprint has an inertia specified in the URDF, but KDL does not support a root link with an inertia.  As a workaround, you can add an extra dummy link to your URDF.
+[INFO] [1792520420.514100608]: Finished loading Gazebo ROS API Plugin.
+[INFO] [1792520420.515533716]: waitForService: Service [/gazebo/set_physics_properties] has not been advertised, waiting...
+[INFO] [1792520420.894785191]: waitForService: Service [/gazebo/set_physics_properties] is now available.
+[INFO] [1792520420.928173315, 0.015000000]: Physics dynamic reconfigure ready.
+Topic [//youbot/joint_cmd] is not valid.
+Service [//youbot/joint_cmd_req] is not valid.
+[INFO] [1792520420.386044, 0.000000]: Loading model XML from ros parameter youbot_description
+[INFO] [1792520420.390359, 0.000000]: Waiting for service /gazebo/spawn_urdf_model
+[INFO] [1792520420.997749, 0.081000]: Calling service /gazebo/spawn_urdf_model
+[INFO] [1792520421.346420, 0.154000]: Spawn status: SpawnModel: Successfully spawned entity
+/home/diana/catkin_ws/experiment_results/final_validation/baseline/experiment_3_20261021_012020_417066
+[WARN] [1792520420.991315, 0.075000]: Gazebo model 'experiment_person' is not available
+[WARN] [1792520501.471056, 64.843000]: Controller Spawner error while taking down controllers: transport error completing service call: unable to receive data from sender, check sender's logs for details
+[31m[gazebo-2] escalating to SIGTERM[0m
+[31m[youbot/joint_state_spawner-4] escalating to SIGTERM[0m
+... logging to /tmp/youbot_experiments_ros/log/e7c8ac62-ccb2-11f1-93a0-f151636d5c85/roslaunch-cat2-95485.log
+Checking log directory for disk usage. This may take a while.
+Press Ctrl-C to interrupt
+Done checking log file disk usage. Usage is <1GB.
+]2;/home/diana/catkin_ws/src/youbot_training/launch/experiment_3_astar_kalman.launch
+[1mstarted roslaunch server http://localhost:46095/[0m
+
+SUMMARY
+========
+
+PARAMETERS
+ * /experiment_truth_tracker/model_name: experiment_person
+ * /gazebo/enable_ros_network: True
+ * /rosdistro: noetic
+ * /rosversion: 1.17.4
+ * /use_sim_time: True
+ * /youbot/arm_joint_1_position_controller/joint: arm_joint_1
+ * /youbot/arm_joint_1_position_controller/pid/d: 2.0
+ * /youbot/arm_joint_1_position_controller/pid/p: 10.0
+ * /youbot/arm_joint_1_position_controller/type: effort_controller...
+ * /youbot/arm_joint_2_position_controller/joint: arm_joint_2
+ * /youbot/arm_joint_2_position_controller/pid/d: 2.0
+ * /youbot/arm_joint_2_position_controller/pid/p: 10.0
+ * /youbot/arm_joint_2_position_controller/type: effort_controller...
+ * /youbot/arm_joint_3_position_controller/joint: arm_joint_3
+ * /youbot/arm_joint_3_position_controller/pid/d: 2.0
+ * /youbot/arm_joint_3_position_controller/pid/p: 10.0
+ * /youbot/arm_joint_3_position_controller/type: effort_controller...
+ * /youbot/arm_joint_4_position_controller/joint: arm_joint_4
+ * /youbot/arm_joint_4_position_controller/pid/d: 2.0
+ * /youbot/arm_joint_4_position_controller/pid/p: 10.0
+ * /youbot/arm_joint_4_position_controller/type: effort_controller...
+ * /youbot/arm_joint_5_position_controller/joint: arm_joint_5
+ * /youbot/arm_joint_5_position_controller/pid/d: 2.0
+ * /youbot/arm_joint_5_position_controller/pid/p: 10.0
+ * /youbot/arm_joint_5_position_controller/type: effort_controller...
+ * /youbot/gripper_finger_joint_l_position_controller/joint: gripper_finger_jo...
+ * /youbot/gripper_finger_joint_l_position_controller/pid/d: 2.0
+ * /youbot/gripper_finger_joint_l_position_controller/pid/p: 10.0
+ * /youbot/gripper_finger_joint_l_position_controller/type: effort_controller...
+ * /youbot/gripper_finger_joint_r_position_controller/joint: gripper_finger_jo...
+ * /youbot/gripper_finger_joint_r_position_controller/pid/d: 2.0
+ * /youbot/gripper_finger_joint_r_position_controller/pid/p: 10.0
+ * /youbot/gripper_finger_joint_r_position_controller/type: effort_controller...
+ * /youbot/joint_state_controller/publish_rate: 20
+ * /youbot/joint_state_controller/type: joint_state_contr...
+ * /youbot/robot_description: <?xml version="1....
+ * /youbot/tf_prefix: youbot
+ * /youbot/youbot_description: <?xml version="1....
+
+NODES
+  /
+    experiment_3 (youbot_training/experiment_3_astar_kalman.py)
+    experiment_scene (youbot_training/experiment_scene.py)
+    experiment_truth_tracker (youbot_training/gazebo_object_tracker.py)
+    gazebo (gazebo_ros/gzserver)
+  /youbot/
+    joint_state_spawner (controller_manager/spawner)
+    robot_state_publisher (robot_state_publisher/robot_state_publisher)
+    spawn_robot (gazebo_ros/spawn_model)
+
+auto-starting new master
+[1mprocess[master]: started with pid [95497][0m
+[1mROS_MASTER_URI=http://localhost:11329/[0m
+]2;/home/diana/catkin_ws/src/youbot_training/launch/experiment_3_astar_kalman.launch http://localhost:11329/
+[1msetting /run_id to e7c8ac62-ccb2-11f1-93a0-f151636d5c85[0m
+[1mprocess[rosout-1]: started with pid [95507][0m
+started core service [/rosout]
+[1mprocess[gazebo-2]: started with pid [95512][0m
+[1mprocess[youbot/spawn_robot-3]: started with pid [95516][0m
+[1mprocess[youbot/joint_state_spawner-4]: started with pid [95518][0m
+[1mprocess[youbot/robot_state_publisher-5]: started with pid [95520][0m
+[1mprocess[experiment_scene-6]: started with pid [95521][0m
+[1mprocess[experiment_3-7]: started with pid [95524][0m
+[1mprocess[experiment_truth_tracker-8]: started with pid [95525][0m
+[1m[youbot/spawn_robot-3] process has finished cleanly
+log file: /tmp/youbot_experiments_ros/log/e7c8ac62-ccb2-11f1-93a0-f151636d5c85/youbot-spawn_robot-3*.log[0m
+[experiment_truth_tracker-8] killing on exit
+[experiment_3-7] killing on exit
+[experiment_scene-6] killing on exit
+[youbot/robot_state_publisher-5] killing on exit
+[youbot/joint_state_spawner-4] killing on exit
+[gazebo-2] killing on exit
+[rosout-1] killing on exit
+[master] killing on exit
+shutting down processing monitor...
+... shutting down processing monitor complete
+[1mdone[0m

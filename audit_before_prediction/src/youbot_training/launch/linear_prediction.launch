@@ -1,0 +1,32 @@
+<launch>
+  <arg name="gui" default="true" />
+  <arg name="start_simulation" default="true" />
+  <arg name="fixed_frame" default="youbot/odom" />
+
+  <include if="$(arg start_simulation)" file="$(find youbot_gazebo)/launch/youbot.launch">
+    <arg name="gui" value="$(arg gui)" />
+  </include>
+
+  <node name="moving_test_object" pkg="youbot_training"
+        type="moving_test_object.py" output="screen">
+    <param name="speed" value="0.5" />
+    <param name="min_x" value="-2.0" />
+    <param name="max_x" value="2.0" />
+    <param name="y" value="1.0" />
+  </node>
+
+  <!-- Ground truth is used only to validate prediction independently of detection. -->
+  <node name="gazebo_object_tracker" pkg="youbot_training"
+        type="gazebo_object_tracker.py" output="screen">
+    <param name="fixed_frame" value="$(arg fixed_frame)" />
+    <param name="publish_rate" value="20.0" />
+  </node>
+
+  <node name="linear_predictor" pkg="youbot_training"
+        type="linear_predictor.py" output="screen">
+    <param name="fixed_frame" value="$(arg fixed_frame)" />
+    <param name="prediction_horizon" value="3.0" />
+    <param name="prediction_step" value="0.2" />
+    <param name="velocity_alpha" value="0.3" />
+  </node>
+</launch>

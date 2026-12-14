@@ -1,0 +1,40 @@
+Panels:
+  - Class: rviz/Displays
+    Name: Displays
+Visualization Manager:
+  Global Options:
+    Fixed Frame: youbot/odom
+  Displays:
+    - Class: rviz/Grid
+      Name: Grid
+      Enabled: true
+    - Class: rviz/Map
+      Name: Known map
+      Topic: /map
+      Enabled: true
+    - Class: rviz/RobotModel
+      Name: Robot
+      Robot Description: /youbot/robot_description
+      TF Prefix: youbot
+      Enabled: true
+    - Class: rviz/Path
+      Name: Planned
+      Topic: /experiment/planned
+      Enabled: true
+      Color: 255; 60; 60
+    - Class: rviz/Path
+      Name: Actual
+      Topic: /experiment/actual
+      Enabled: true
+      Color: 60; 255; 60
+    - Class: rviz/Path
+      Name: Prediction
+      Topic: /experiment/prediction
+      Enabled: true
+      Color: 60; 160; 255
+  Views:
+    Current:
+      Class: rviz/TopDownOrtho
+      Scale: 90
+      X: 2
+      Y: 0

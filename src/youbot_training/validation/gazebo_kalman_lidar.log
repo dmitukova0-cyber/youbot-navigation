@@ -1,0 +1,154 @@
+[33m[WARN] [1789736790.225410470]: The root link base_footprint has an inertia specified in the URDF, but KDL does not support a root link with an inertia.  As a workaround, you can add an extra dummy link to your URDF.[0m
+[0m[INFO] [1789736790.870938481]: Finished loading Gazebo ROS API Plugin.[0m
+[0m[INFO] [1789736790.872069603]: waitForService: Service [/gazebo/set_physics_properties] has not been advertised, waiting...[0m
+[0m[INFO] [1789736793.422431418]: waitForService: Service [/gazebo/set_physics_properties] is now available.[0m
+[0m[INFO] [1789736793.624322414, 0.156000000]: Physics dynamic reconfigure ready.[0m
+Topic [//youbot/joint_cmd] is not valid.
+Service [//youbot/joint_cmd_req] is not valid.
+[INFO] [1789736790.591979, 0.000000]: Loading model XML from ros parameter youbot_description
+[INFO] [1789736790.598942, 0.000000]: Waiting for service /gazebo/spawn_urdf_model
+[INFO] [1789736793.625278, 0.157000]: Calling service /gazebo/spawn_urdf_model
+[INFO] [1789736794.272722, 0.548000]: Spawn status: SpawnModel: Successfully spawned entity
+[INFO] [1789736797.271527, 3.241000]: Space-Time A*: 20 waypoints, duration 11.00
+[INFO] [1789736796.763847, 2.751000]: Static A*: 19 waypoints
+[WARN] [1789736823.971880, 13.716000]: Controller Spawner error while taking down controllers: transport error completing service call: unable to receive data from sender, check sender's logs for details
+[INFO] [1789736790.672867, 0.000000]: Controller Spawner: Waiting for service controller_manager/load_controller
+[INFO] [1789736794.684378, 0.704000]: Controller Spawner: Waiting for service controller_manager/switch_controller
+[INFO] [1789736794.686878, 0.706000]: Controller Spawner: Waiting for service controller_manager/unload_controller
+[INFO] [1789736794.689455, 0.709000]: Loading controller: joint_state_controller
+[INFO] [1789736794.697278, 0.717000]: Controller Spawner: Loaded controllers: joint_state_controller
+[INFO] [1789736794.701320, 0.721000]: Started controllers: joint_state_controller
+[INFO] [1789736807.737702, 13.715000]: Shutting down spawner. Stopping and unloading controllers...
+[INFO] [1789736807.740345, 13.716000]: Stopping all controllers...
+[31m[youbot/joint_state_spawner-3] escalating to SIGTERM[0m
+[31m[gazebo-1] escalating to SIGTERM[0m
+... logging to /home/diana/.ros/log/c285af50-b361-11f1-b90b-adaeb1e898f7/roslaunch-cat2-9824.log
+Checking log directory for disk usage. This may take a while.
+Press Ctrl-C to interrupt
+Done checking log file disk usage. Usage is <1GB.
+]2;/home/diana/catkin_ws/src/youbot_training/launch/space_time_planning.launch
+[1mstarted roslaunch server http://cat2:40561/[0m
+
+SUMMARY
+========
+
+PARAMETERS
+ * /gazebo/enable_ros_network: True
+ * /kalman_predictor/prediction_horizon: 12.0
+ * /linear_predictor/prediction_horizon: 12.0
+ * /rosdistro: noetic
+ * /rosversion: 1.17.4
+ * /space_time_astar/planning_lead_time: 0.6
+ * /space_time_astar/prediction_method: kalman
+ * /tf_prefix: youbot
+ * /timed_path_follower/face_tracked_object: True
+ * /timed_path_follower/prediction_method: kalman
+ * /use_sim_time: True
+ * /youbot/arm_joint_1_position_controller/joint: arm_joint_1
+ * /youbot/arm_joint_1_position_controller/pid/d: 2.0
+ * /youbot/arm_joint_1_position_controller/pid/p: 10.0
+ * /youbot/arm_joint_1_position_controller/type: effort_controller...
+ * /youbot/arm_joint_2_position_controller/joint: arm_joint_2
+ * /youbot/arm_joint_2_position_controller/pid/d: 2.0
+ * /youbot/arm_joint_2_position_controller/pid/p: 10.0
+ * /youbot/arm_joint_2_position_controller/type: effort_controller...
+ * /youbot/arm_joint_3_position_controller/joint: arm_joint_3
+ * /youbot/arm_joint_3_position_controller/pid/d: 2.0
+ * /youbot/arm_joint_3_position_controller/pid/p: 10.0
+ * /youbot/arm_joint_3_position_controller/type: effort_controller...
+ * /youbot/arm_joint_4_position_controller/joint: arm_joint_4
+ * /youbot/arm_joint_4_position_controller/pid/d: 2.0
+ * /youbot/arm_joint_4_position_controller/pid/p: 10.0
+ * /youbot/arm_joint_4_position_controller/type: effort_controller...
+ * /youbot/arm_joint_5_position_controller/joint: arm_joint_5
+ * /youbot/arm_joint_5_position_controller/pid/d: 2.0
+ * /youbot/arm_joint_5_position_controller/pid/p: 10.0
+ * /youbot/arm_joint_5_position_controller/type: effort_controller...
+ * /youbot/gripper_finger_joint_l_position_controller/joint: gripper_finger_jo...
+ * /youbot/gripper_finger_joint_l_position_controller/pid/d: 2.0
+ * /youbot/gripper_finger_joint_l_position_controller/pid/p: 10.0
+ * /youbot/gripper_finger_joint_l_position_controller/type: effort_controller...
+ * /youbot/gripper_finger_joint_r_position_controller/joint: gripper_finger_jo...
+ * /youbot/gripper_finger_joint_r_position_controller/pid/d: 2.0
+ * /youbot/gripper_finger_joint_r_position_controller/pid/p: 10.0
+ * /youbot/gripper_finger_joint_r_position_controller/type: effort_controller...
+ * /youbot/joint_state_controller/publish_rate: 20
+ * /youbot/joint_state_controller/type: joint_state_contr...
+ * /youbot/robot_description: <?xml version="1....
+ * /youbot/tf_prefix: youbot
+ * /youbot/youbot_description: <?xml version="1....
+ * /youbot_description: <?xml version="1....
+
+NODES
+  /
+    astar_planner (youbot_training/astar_planner.py)
+    crossing_demo (youbot_training/crossing_demo.py)
+    gazebo (gazebo_ros/gzserver)
+    kalman_predictor (youbot_training/kalman_predictor.py)
+    lidar_object_tracker (youbot_training/lidar_object_tracker.py)
+    linear_predictor (youbot_training/linear_predictor.py)
+    space_time_astar (youbot_training/space_time_astar.py)
+    timed_path_follower (youbot_training/timed_path_follower.py)
+  /youbot/
+    joint_state_spawner (controller_manager/spawner)
+    robot_state_publisher (robot_state_publisher/robot_state_publisher)
+    spawn_robot (gazebo_ros/spawn_model)
+
+[1mROS_MASTER_URI=http://localhost:53021[0m
+]2;/home/diana/catkin_ws/src/youbot_training/launch/space_time_planning.launch http://localhost:53021
+[1mprocess[gazebo-1]: started with pid [9845][0m
+[1mprocess[youbot/spawn_robot-2]: started with pid [9849][0m
+[1mprocess[youbot/joint_state_spawner-3]: started with pid [9851][0m
+[1mprocess[youbot/robot_state_publisher-4]: started with pid [9852][0m
+[1mprocess[crossing_demo-5]: started with pid [9853][0m
+[1mprocess[lidar_object_tracker-6]: started with pid [9854][0m
+[1mprocess[linear_predictor-7]: started with pid [9859][0m
+[1mprocess[kalman_predictor-8]: started with pid [9861][0m
+[1mprocess[astar_planner-9]: started with pid [9863][0m
+[1mprocess[space_time_astar-10]: started with pid [9864][0m
+[1mprocess[timed_path_follower-11]: started with pid [9865][0m
+[1m[youbot/spawn_robot-2] process has finished cleanly
+log file: /home/diana/.ros/log/c285af50-b361-11f1-b90b-adaeb1e898f7/youbot-spawn_robot-2*.log[0m
+[timed_path_follower-11] killing on exit
+[space_time_astar-10] killing on exit
+[astar_planner-9] killing on exit
+[kalman_predictor-8] killing on exit
+[linear_predictor-7] killing on exit
+[lidar_object_tracker-6] killing on exit
+[crossing_demo-5] killing on exit
+[youbot/robot_state_publisher-4] killing on exit
+[youbot/joint_state_spawner-3] killing on exit
+[gazebo-1] killing on exit
+shutting down processing monitor...
+... shutting down processing monitor complete
+[1mdone[0m
+... logging to /home/diana/.ros/log/c285af50-b361-11f1-b90b-adaeb1e898f7/roslaunch-cat2-9792.log
+Checking log directory for disk usage. This may take a while.
+Press Ctrl-C to interrupt
+Done checking log file disk usage. Usage is <1GB.
+]2;roscore
+[1mstarted roslaunch server http://cat2:45429/[0m
+ros_comm version 1.17.4
+
+
+SUMMARY
+========
+
+PARAMETERS
+ * /rosdistro: noetic
+ * /rosversion: 1.17.4
+
+NODES
+
+auto-starting new master
+[1mprocess[master]: started with pid [9800][0m
+[1mROS_MASTER_URI=http://cat2:53021/[0m
+]2;roscore http://cat2:53021/
+[1msetting /run_id to c285af50-b361-11f1-b90b-adaeb1e898f7[0m
+[1mprocess[rosout-1]: started with pid [9811][0m
+started core service [/rosout]
+[rosout-1] killing on exit
+[master] killing on exit
+shutting down processing monitor...
+... shutting down processing monitor complete
+[1mdone[0m

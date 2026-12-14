@@ -1,0 +1,45 @@
+{
+  "runs": [
+    {
+      "success": true,
+      "status": "goal_reached",
+      "error": null,
+      "actual_length": 5.675109222195328,
+      "time_to_goal": 41.948,
+      "wall_duration": 46.74186645499867,
+      "replans": 0,
+      "min_dynamic_distance": null,
+      "min_truth_distance": null,
+      "tracking_updates": 0,
+      "waiting_time": 0.0589999999999975,
+      "execute": true,
+      "experiment": 1,
+      "mode": "gazebo",
+      "no_prediction": false,
+      "run": "/home/diana/catkin_ws/experiment_results/experiment_1_20261108_171950_317642",
+      "scenario": {
+        "start": [
+          0.2,
+          0.0
+        ],
+        "goal": [
+          4.2,
+          0.0
+        ],
+        "obstacle": [
+          2.0,
+          0.0,
+          0.8,
+          1.6
+        ],
+        "seed": 42,
+        "object_speed": 0.12
+      },
+      "mean_planning_seconds": 0.0009205089991155546,
+      "planned_length": 5.73553390593274,
+      "following_rmse": 0.01756193784548634,
+      "prediction_rmse_by_horizon": {}
+    }
+  ],
+  "note": "Different scientific tasks: descriptive metrics only. For controlled prediction comparison use experiment 3 with identical parameters and --no-prediction baseline. Missing truth is not zero error."
+}

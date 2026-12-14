@@ -1,0 +1,237 @@
+{
+  "runs": [
+    {
+      "success": true,
+      "status": "goal_reached",
+      "error": null,
+      "actual_length": 5.662388130201414,
+      "time_to_goal": 40.702000000000005,
+      "wall_duration": 43.01305393000075,
+      "replans": 0,
+      "min_dynamic_distance": null,
+      "min_truth_distance": null,
+      "tracking_updates": 0,
+      "waiting_time": 0.04999999999999716,
+      "execute": true,
+      "experiment": 1,
+      "mode": "gazebo",
+      "no_prediction": false,
+      "run": "experiment_results/final_validation/1/experiment_1_20261021_011700_810508",
+      "scenario": {
+        "start": [
+          0.2,
+          0.0
+        ],
+        "goal": [
+          4.2,
+          0.0
+        ],
+        "obstacle": [
+          2.0,
+          0.0,
+          0.8,
+          1.6
+        ],
+        "seed": 42,
+        "object_speed": 0.12
+      },
+      "mean_planning_seconds": 0.0008912239973142277,
+      "planned_length": 5.73553390593274,
+      "following_rmse": 0.018503218552598608,
+      "prediction_rmse_by_horizon": {}
+    },
+    {
+      "success": true,
+      "status": "goal_reached",
+      "error": null,
+      "actual_length": 3.9228736405027584,
+      "time_to_goal": 21.719,
+      "wall_duration": 23.299620153000433,
+      "replans": 0,
+      "min_dynamic_distance": null,
+      "min_truth_distance": 1.500610489101019,
+      "tracking_updates": 401,
+      "waiting_time": 0.0519999999999996,
+      "execute": true,
+      "experiment": 2,
+      "mode": "gazebo",
+      "no_prediction": false,
+      "run": "experiment_results/final_validation/2/experiment_2_20261021_011805_345523",
+      "scenario": {
+        "start": [
+          0.2,
+          0.0
+        ],
+        "goal": [
+          4.2,
+          0.0
+        ],
+        "obstacle": null,
+        "seed": 42,
+        "object_speed": 0.12
+      },
+      "mean_planning_seconds": 0.0,
+      "planned_length": 4.0,
+      "following_rmse": 2.9309443692261683e-05,
+      "measurement_rmse_xy": [
+        0.05005845619591999,
+        0.04996001736568777
+      ],
+      "filter_rmse_xy": [
+        0.01795988492427002,
+        0.016810731327625828
+      ],
+      "prediction_rmse_by_horizon": {
+        "0.0": {
+          "rmse": 0.024599962484984448,
+          "count": 401
+        },
+        "0.5": {
+          "rmse": 0.04512763202259997,
+          "count": 391
+        },
+        "1.0": {
+          "rmse": 0.06901404029531226,
+          "count": 382
+        },
+        "2.0": {
+          "rmse": 0.11733369298102266,
+          "count": 362
+        },
+        "3.0": {
+          "rmse": 0.16657423632308965,
+          "count": 343
+        }
+      }
+    },
+    {
+      "success": true,
+      "status": "goal_reached",
+      "error": null,
+      "actual_length": 6.039929744364032,
+      "time_to_goal": 67.703,
+      "wall_duration": 69.20388581400039,
+      "replans": 25,
+      "min_dynamic_distance": 0.8493826453276472,
+      "min_truth_distance": 0.8821712167005591,
+      "tracking_updates": 1258,
+      "waiting_time": 8.576000000000006,
+      "execute": true,
+      "experiment": 3,
+      "mode": "gazebo",
+      "no_prediction": false,
+      "run": "experiment_results/final_validation/3/experiment_3_20261021_011849_889821",
+      "scenario": {
+        "start": [
+          0.2,
+          0.0
+        ],
+        "goal": [
+          4.2,
+          0.0
+        ],
+        "obstacle": null,
+        "seed": 42,
+        "object_speed": 0.12
+      },
+      "mean_planning_seconds": 0.022506985307700234,
+      "planned_length": 4.34142135623731,
+      "following_rmse": 0.008242557931385053,
+      "measurement_rmse_xy": [
+        0.050560818675219624,
+        0.05072524799917051
+      ],
+      "filter_rmse_xy": [
+        0.019541711130546664,
+        0.018859399776975302
+      ],
+      "prediction_rmse_by_horizon": {
+        "0.0": {
+          "rmse": 0.027157971828866517,
+          "count": 1258
+        },
+        "0.5": {
+          "rmse": 0.04725169761959349,
+          "count": 1243
+        },
+        "1.0": {
+          "rmse": 0.06989549183365322,
+          "count": 1235
+        },
+        "2.0": {
+          "rmse": 0.11803087655062068,
+          "count": 1216
+        },
+        "3.0": {
+          "rmse": 0.16848078728466673,
+          "count": 1201
+        }
+      }
+    },
+    {
+      "success": true,
+      "status": "goal_reached",
+      "error": null,
+      "actual_length": 6.490908056453446,
+      "time_to_goal": 64.203,
+      "wall_duration": 65.62128791299983,
+      "replans": 24,
+      "min_dynamic_distance": 0.7947118755550522,
+      "min_truth_distance": 0.8196674078895172,
+      "tracking_updates": 1199,
+      "waiting_time": 2.841999999999996,
+      "execute": true,
+      "experiment": 3,
+      "mode": "gazebo",
+      "no_prediction": true,
+      "run": "experiment_results/final_validation/baseline/experiment_3_20261021_012020_417066",
+      "scenario": {
+        "start": [
+          0.2,
+          0.0
+        ],
+        "goal": [
+          4.2,
+          0.0
+        ],
+        "obstacle": null,
+        "seed": 42,
+        "object_speed": 0.12
+      },
+      "mean_planning_seconds": 0.01614506076017278,
+      "planned_length": 4.34142135623731,
+      "following_rmse": 0.01562629973028891,
+      "measurement_rmse_xy": [
+        0.05047446304094998,
+        0.05047126627905624
+      ],
+      "filter_rmse_xy": [
+        0.01906510633011798,
+        0.0180863314978091
+      ],
+      "prediction_rmse_by_horizon": {
+        "0.0": {
+          "rmse": 0.026279148890847783,
+          "count": 1199
+        },
+        "0.5": {
+          "rmse": 0.04585897431857233,
+          "count": 1189
+        },
+        "1.0": {
+          "rmse": 0.06797269475918256,
+          "count": 1181
+        },
+        "2.0": {
+          "rmse": 0.11596750771647897,
+          "count": 1162
+        },
+        "3.0": {
+          "rmse": 0.1661039348874238,
+          "count": 1144
+        }
+      }
+    }
+  ],
+  "note": "Different scientific tasks: descriptive metrics only. For controlled prediction comparison use experiment 3 with identical parameters and --no-prediction baseline. Missing truth is not zero error."
+}

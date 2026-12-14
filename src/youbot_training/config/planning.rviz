@@ -1,0 +1,66 @@
+Panels:
+  - Class: rviz/Displays
+    Name: Displays
+Visualization Manager:
+  Class: ""
+  Global Options:
+    Fixed Frame: youbot/odom
+    Background Color: 35; 35; 40
+  Displays:
+    - Class: rviz/Grid
+      Name: Grid
+      Enabled: true
+    - Class: rviz/Map
+      Name: Known static map
+      Topic: /map
+      Enabled: true
+      Alpha: 0.6
+    - Class: rviz/RobotModel
+      Name: Youbot
+      Robot Description: /youbot/robot_description
+      TF Prefix: youbot
+      Enabled: true
+    - Class: rviz/LaserScan
+      Name: Lidar
+      Topic: /youbot/scan_front
+      Enabled: true
+      Size (m): 0.025
+    - Class: rviz/Marker
+      Name: Dynamic object
+      Marker Topic: /tracked_object/marker
+      Enabled: true
+    - Class: rviz/Path
+      Name: Linear prediction
+      Topic: /prediction/linear/path
+      Color: 255; 170; 0
+      Enabled: true
+    - Class: rviz/Path
+      Name: Kalman prediction
+      Topic: /prediction/kalman/path
+      Color: 0; 210; 255
+      Enabled: true
+    - Class: rviz/Path
+      Name: Static A star
+      Topic: /planner/static_path
+      Color: 255; 50; 50
+      Enabled: true
+    - Class: rviz/Path
+      Name: Space Time A star
+      Topic: /planner/path
+      Color: 70; 255; 90
+      Enabled: true
+  Tools:
+    - Class: rviz/Interact
+    - Class: rviz/MoveCamera
+    - Class: rviz/SetGoal
+      Topic: /move_base_simple/goal
+  Views:
+    Current:
+      Class: rviz/TopDownOrtho
+      Name: Top view
+      Scale: 100
+      X: 2
+      Y: 0
+Window Geometry:
+  Width: 1200
+  Height: 800

@@ -1,0 +1,25 @@
+# ROS Catkin
+/build/
+/devel/
+/install/
+/logs/
+/.catkin_tools/
+/src/CMakeLists.txt
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Temporary files
+*.swp
+*.tmp
+
+# IDE
+.vscode/
+.idea/
+
+# Credentials
+.env
+*.pem
+*.key

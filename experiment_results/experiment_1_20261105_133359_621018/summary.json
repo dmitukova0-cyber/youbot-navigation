@@ -1,0 +1,14 @@
+{
+  "success": false,
+  "status": "error",
+  "error": "robot outside free known map",
+  "actual_length": 1.7408573571188453,
+  "time_to_goal": null,
+  "wall_duration": 13.084792306000054,
+  "replans": 0,
+  "min_dynamic_distance": null,
+  "min_truth_distance": null,
+  "tracking_updates": 0,
+  "waiting_time": 0.0,
+  "execute": true
+}

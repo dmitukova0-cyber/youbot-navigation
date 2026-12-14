@@ -1,0 +1,56 @@
+{
+  "constant": {
+    "linear": {
+      "samples": 250,
+      "position_rmse_1s": 1.8160153417866394e-09,
+      "velocity_rmse_xy": [
+        1.6861280032153201e-09,
+        6.744512167466088e-10
+      ]
+    },
+    "kalman": {
+      "samples": 250,
+      "position_rmse_1s": 6.782021374602116e-06,
+      "velocity_rmse_xy": [
+        4.129675283206381e-06,
+        1.6518701132896757e-06
+      ]
+    }
+  },
+  "noisy": {
+    "linear": {
+      "samples": 250,
+      "position_rmse_1s": 0.5227999480949989,
+      "velocity_rmse_xy": [
+        0.330037122629631,
+        0.3166758343164247
+      ]
+    },
+    "kalman": {
+      "samples": 250,
+      "position_rmse_1s": 0.05414767733567571,
+      "velocity_rmse_xy": [
+        0.025061199370060613,
+        0.023380165381435437
+      ]
+    }
+  },
+  "velocity_change": {
+    "linear": {
+      "samples": 230,
+      "position_rmse_1s": 0.5232591556327071,
+      "velocity_rmse_xy": [
+        0.3252705709018025,
+        0.3228349762686232
+      ]
+    },
+    "kalman": {
+      "samples": 230,
+      "position_rmse_1s": 0.16095778142576034,
+      "velocity_rmse_xy": [
+        0.07813129808616234,
+        0.10394062597727213
+      ]
+    }
+  }
+}

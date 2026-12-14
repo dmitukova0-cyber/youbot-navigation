@@ -1,0 +1,14 @@
+{
+  "success": true,
+  "status": "goal_reached",
+  "error": null,
+  "actual_length": 4.216921869182783,
+  "time_to_goal": 64.851,
+  "wall_duration": 70.50535546399988,
+  "replans": 26,
+  "min_dynamic_distance": 0.8482346376005956,
+  "min_truth_distance": 0.8730229448223863,
+  "tracking_updates": 1181,
+  "waiting_time": 22.427000000000014,
+  "execute": true
+}

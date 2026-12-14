@@ -1,0 +1,12 @@
+{
+  "success": false,
+  "status": "error",
+  "error": "outside prediction coverage",
+  "actual_length": 2.5340902870362223,
+  "time_to_goal": null,
+  "wall_duration": 32.844122870999854,
+  "replans": 14,
+  "min_dynamic_distance": 0.8375535449099819,
+  "waiting_time": 3.884,
+  "execute": true
+}

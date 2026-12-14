@@ -1,0 +1,64 @@
+{
+  "success": true,
+  "status": "goal_reached",
+  "error": null,
+  "actual_length": 3.9228736405027584,
+  "time_to_goal": 21.719,
+  "wall_duration": 23.299620153000433,
+  "replans": 0,
+  "min_dynamic_distance": null,
+  "min_truth_distance": 1.500610489101019,
+  "tracking_updates": 401,
+  "waiting_time": 0.0519999999999996,
+  "execute": true,
+  "experiment": 2,
+  "mode": "gazebo",
+  "no_prediction": false,
+  "run": "experiment_results/final_validation/2/experiment_2_20261021_011805_345523",
+  "scenario": {
+    "start": [
+      0.2,
+      0.0
+    ],
+    "goal": [
+      4.2,
+      0.0
+    ],
+    "obstacle": null,
+    "seed": 42,
+    "object_speed": 0.12
+  },
+  "mean_planning_seconds": 0.0,
+  "planned_length": 4.0,
+  "following_rmse": 2.9309443692261683e-05,
+  "measurement_rmse_xy": [
+    0.05005845619591999,
+    0.04996001736568777
+  ],
+  "filter_rmse_xy": [
+    0.01795988492427002,
+    0.016810731327625828
+  ],
+  "prediction_rmse_by_horizon": {
+    "0.0": {
+      "rmse": 0.024599962484984448,
+      "count": 401
+    },
+    "0.5": {
+      "rmse": 0.04512763202259997,
+      "count": 391
+    },
+    "1.0": {
+      "rmse": 0.06901404029531226,
+      "count": 382
+    },
+    "2.0": {
+      "rmse": 0.11733369298102266,
+      "count": 362
+    },
+    "3.0": {
+      "rmse": 0.16657423632308965,
+      "count": 343
+    }
+  }
+}

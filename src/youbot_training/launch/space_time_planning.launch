@@ -1,0 +1,32 @@
+<launch>
+  <arg name="gui" default="true"/>
+  <arg name="rviz" default="true"/>
+  <arg name="execute" default="true"/>
+  <arg name="prediction_method" default="kalman"/>
+  <arg name="tracking_source" default="ground_truth"/>
+  <include file="$(find youbot_gazebo)/launch/youbot.launch">
+    <arg name="gui" value="$(arg gui)"/>
+    <arg name="youbot_model" value="$(find youbot_description)/robots/youbot_base.urdf.xacro"/>
+  </include>
+  <node pkg="youbot_training" type="crossing_demo.py" name="crossing_demo" output="screen"/>
+  <node if="$(eval arg('tracking_source') == 'ground_truth')" pkg="youbot_training" type="gazebo_object_tracker.py" name="gazebo_object_tracker">
+    <param name="model_name" value="crossing_object"/>
+  </node>
+  <node if="$(eval arg('tracking_source') == 'lidar')" pkg="youbot_training" type="lidar_object_tracker.py" name="lidar_object_tracker"/>
+  <node pkg="youbot_training" type="linear_predictor.py" name="linear_predictor">
+    <param name="prediction_horizon" value="12.0"/>
+  </node>
+  <node pkg="youbot_training" type="kalman_predictor.py" name="kalman_predictor">
+    <param name="prediction_horizon" value="12.0"/>
+  </node>
+  <node pkg="youbot_training" type="astar_planner.py" name="astar_planner" output="screen"/>
+  <node pkg="youbot_training" type="space_time_astar.py" name="space_time_astar" output="screen">
+    <param name="prediction_method" value="$(arg prediction_method)"/>
+    <param name="planning_lead_time" value="5.0"/>
+  </node>
+  <node if="$(arg execute)" pkg="youbot_training" type="timed_path_follower.py" name="timed_path_follower">
+    <param name="face_tracked_object" value="$(eval arg('tracking_source') == 'lidar')"/>
+    <param name="prediction_method" value="$(arg prediction_method)"/>
+  </node>
+  <node if="$(arg rviz)" pkg="rviz" type="rviz" name="rviz" args="-d $(find youbot_training)/config/planning.rviz"/>
+</launch>

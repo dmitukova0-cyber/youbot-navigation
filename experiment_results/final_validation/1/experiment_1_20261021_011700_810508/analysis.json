@@ -1,0 +1,40 @@
+{
+  "success": true,
+  "status": "goal_reached",
+  "error": null,
+  "actual_length": 5.662388130201414,
+  "time_to_goal": 40.702000000000005,
+  "wall_duration": 43.01305393000075,
+  "replans": 0,
+  "min_dynamic_distance": null,
+  "min_truth_distance": null,
+  "tracking_updates": 0,
+  "waiting_time": 0.04999999999999716,
+  "execute": true,
+  "experiment": 1,
+  "mode": "gazebo",
+  "no_prediction": false,
+  "run": "experiment_results/final_validation/1/experiment_1_20261021_011700_810508",
+  "scenario": {
+    "start": [
+      0.2,
+      0.0
+    ],
+    "goal": [
+      4.2,
+      0.0
+    ],
+    "obstacle": [
+      2.0,
+      0.0,
+      0.8,
+      1.6
+    ],
+    "seed": 42,
+    "object_speed": 0.12
+  },
+  "mean_planning_seconds": 0.0008912239973142277,
+  "planned_length": 5.73553390593274,
+  "following_rmse": 0.018503218552598608,
+  "prediction_rmse_by_horizon": {}
+}
