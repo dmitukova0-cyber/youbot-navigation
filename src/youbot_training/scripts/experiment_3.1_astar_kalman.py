@@ -1,6 +1,5 @@
-
 #!/usr/bin/env python3
-"""Experiment 3: Kalman predictions constrain space-time A* and timed execution."""
+"""Experiment 3: Kalman + space-time A* with asynchronous replanning."""
 
 import sys
 from pathlib import Path
@@ -10,324 +9,607 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import math
 import time
 
+from concurrent.futures import ThreadPoolExecutor
+
+from geometry_msgs.msg import PointStamped
 from experiment_common import run_main, Tracking
 from youbot_training.planning import (
+    astar,
     space_time_astar,
     Trajectory,
     segment_safe
 )
 
 
+# =========================================
+# РАСЧЁТ НОВОГО МАРШРУТА
+# =========================================
+
+def calculate_route(grid, a, start, t0, obstacle, radius):
+
+    started = time.perf_counter()
+
+    speed = a.max_speed * 0.7
+
+    cells = space_time_astar(
+        grid,
+        grid.cell(*start),
+        grid.cell(*a.goal),
+        [obstacle],
+        t0,
+        a.step,
+        speed,
+        a.horizon,
+        radius,
+        max_expansions=50000
+    )
+
+    route = [
+        (
+            t0 + k * a.step,
+            *grid.world((cx, cy))
+        )
+        for cx, cy, k in cells
+    ]
+
+    if route:
+
+        end = route[-1]
+
+        arrival = end[0] + max(
+            a.step,
+            math.hypot(
+                end[1] - a.goal[0],
+                end[2] - a.goal[1]
+            ) / speed
+        )
+
+        if segment_safe(
+            end[1:],
+            a.goal,
+            end[0],
+            arrival,
+            [obstacle],
+            radius
+        ):
+            route.append((arrival, *a.goal))
+
+        else:
+            route = []
+
+    return route, time.perf_counter() - started
+
+
+# =========================================
+# ПРОВЕРКА ОСТАВШЕЙСЯ ТРАЕКТОРИИ
+# =========================================
+
+def route_safe(route, position, now, obstacle, radius):
+
+    if len(route) < 2:
+        return False
+
+    scheduled = Trajectory(route)
+
+    if now >= scheduled.end:
+        return False
+
+    previous_time = now
+    previous_position = position
+
+    for t, x, y in route:
+
+        if t <= now:
+            continue
+
+        if not segment_safe(
+            previous_position,
+            (x, y),
+            previous_time,
+            t,
+            [obstacle],
+            radius
+        ):
+            return False
+
+        previous_time = t
+        previous_position = (x, y)
+
+    return True
+
+
+# =========================================
+# ОСНОВНОЙ ЭКСПЕРИМЕНТ
+# =========================================
+
+def clearance_valid(rt, now, entry):
+    if rt.a.mode != 'gazebo' or entry is None:
+        return False
+    msg, received = entry
+    stamp = msg.header.stamp.to_sec()
+    return (stamp > 0 and -0.02 <= now - stamp <= 0.3
+            and 0 <= time.monotonic() - received <= 0.3
+            and msg.header.frame_id == 'youbot/base_laser_front_link'
+            and msg.point.x == 1.0
+            and abs(msg.point.y - 0.8) < 1e-6
+            and abs(msg.point.z - 0.55) < 1e-6)
+
+
+def map_segment_free(grid, start, end):
+    # Sample the inflated known map, including diagonal corner checks.
+    length = math.hypot(end[0]-start[0], end[1]-start[1])
+    n = max(1, math.ceil(length / (grid.res * 0.1)))
+    previous = grid.cell(*start)
+    if not grid.free(previous):
+        return False
+    for i in range(1, n+1):
+        f = i/n
+        cell = grid.cell(start[0]+f*(end[0]-start[0]),
+                         start[1]+f*(end[1]-start[1]))
+        if not grid.free(cell):
+            return False
+        if cell[0] != previous[0] and cell[1] != previous[1]:
+            if not (grid.free((cell[0], previous[1])) and
+                    grid.free((previous[0], cell[1]))):
+                return False
+        previous = cell
+    return True
+
+
+def slow_velocity(rt, s):
+    now, x, y, yaw, tw = s
+    dx, dy = rt.a.goal[0]-x, rt.a.goal[1]-y
+    forward = dx*math.cos(yaw)+dy*math.sin(yaw)
+    speed = min(0.08, rt.a.max_speed, max(0., forward))
+    vx, vy = speed*math.cos(yaw), speed*math.sin(yaw)
+    if not map_segment_free(rt.grid, (x,y), (x+vx*0.5,y+vy*0.5)):
+        return 0., 0.
+    return vx, vy
+
+
+def free_velocity(rt, s):
+    # Gazebo-only navigation on the known static map.
+    now, x, y, yaw, tw = s
+    position = (x,y)
+    goal = tuple(rt.a.goal)
+    if map_segment_free(rt.grid, position, goal):
+        target = goal
+    else:
+        cells = astar(rt.grid, rt.grid.cell(*position), rt.grid.cell(*goal))
+        if not cells:
+            return 0., 0.
+        points = [rt.grid.world(cell) for cell in cells] + [goal]
+        target = None
+        for point in reversed(points):
+            if math.hypot(point[0]-x,point[1]-y) > 0.02 and map_segment_free(rt.grid, position, point):
+                target = point
+                break
+        if target is None:
+            return 0., 0.
+    dx, dy = target[0]-x, target[1]-y
+    distance = math.hypot(dx,dy)
+    if distance <= 1e-9:
+        return 0., 0.
+    speed = min(rt.a.max_speed, distance)
+    return speed*dx/distance, speed*dy/distance
+
+
 def experiment(rt):
+
     a = rt.a
     tracking = Tracking(rt)
+    clearance = [None]
+    def store_clearance(msg):
+        clearance[0] = (msg, time.monotonic())
+    if a.mode == 'gazebo':
+        rt.subs.append(rt.rospy.Subscriber(
+            '/experiment/lidar_clearance', PointStamped,
+            store_clearance, queue_size=1))
+    clear_since = None
+    nav_status = None
+    discard_task = False
+    def set_navigation(status, now):
+        nonlocal nav_status
+        if nav_status != status:
+            rt.rospy.loginfo('Navigation: %s -> %s', nav_status, status)
+            nav_status = status
+        rt.log.row('navigation', time=now, status=status,
+                   tracking_status=tracking.status)
 
     route = []
+    pending_route = []
+
     next_plan = -math.inf
 
-    radius = (
+    planning_task = None
+
+    executor = ThreadPoolExecutor(max_workers=1)
+
+    base_radius = (
         a.robot_radius
         + a.object_radius
         + a.max_error
     )
 
-    while rt.live():
+    try:
 
-        s = rt.snapshot()
+        while rt.live():
 
-        if s is None:
-            continue
+            s = rt.snapshot()
 
-        now, x, y, yaw, tw = s
-
-        # Обновление фильтра Калмана
-        if not tracking.update(now):
-            rt.command()
-            time.sleep(0.05)
-            continue
-
-        # Прогноз движения препятствия
-        obstacle = tracking.trajectory(
-            now + a.horizon + a.lead + 2.0
-        )
-
-        obj = obstacle.at(now)
-
-        distance = math.hypot(
-            x - obj[0],
-            y - obj[1]
-        )
-
-        # Проверка достижения цели
-        if math.hypot(
-            x - a.goal[0],
-            y - a.goal[1]
-        ) < 0.08:
-
-            rt.command()
-            rt.record(s, (0.0, 0.0), route, distance)
-            rt.status = 'goal_reached'
-            return
-
-        # Аварийная остановка при опасном сближении
-        if distance <= radius:
-
-            rt.command()
-            route = []
-
-            rt.record(
-                s, (0.0, 0.0), route, distance
-            )
-
-            time.sleep(0.05)
-            continue
-
-        # =========================================
-        # ПЛАНИРОВАНИЕ A* + КАЛМАН
-        # =========================================
-
-        if now >= next_plan or not route:
-
-            rt.command()
-
-            started = time.perf_counter()
-            t0 = now + a.lead
-
-            cells = space_time_astar(
-                rt.grid,
-                rt.grid.cell(x, y),
-                rt.grid.cell(*a.goal),
-                [obstacle],
-                t0,
-                a.step,
-                a.max_speed * 0.7,
-                a.horizon,
-                radius,
-                max_expansions=50000
-            )
-
-            route = [
-                (
-                    t0 + k * a.step,
-                    *rt.grid.world((cx, cy))
-                )
-                for cx, cy, k in cells
-            ]
-
-            if route:
-
-                end = route[-1]
-
-                arrival = end[0] + max(
-                    a.step,
-                    math.hypot(
-                        end[1] - a.goal[0],
-                        end[2] - a.goal[1]
-                    ) / (a.max_speed * 0.7)
-                )
-
-                if segment_safe(
-                    end[1:],
-                    a.goal,
-                    end[0],
-                    arrival,
-                    [obstacle],
-                    radius
-                ):
-
-                    route.append(
-                        (arrival, *a.goal)
-                    )
-
-                else:
-                    route = []
-
-            # Проверяем безопасность ожидания
-            if not segment_safe(
-                (x, y),
-                (x, y),
-                now,
-                t0,
-                [obstacle],
-                radius
-            ):
-                route = []
-
-            rt.plan(
-                route,
-                time.perf_counter() - started,
-                not a.no_prediction
-            )
-
-            next_plan = (
-                now
-                + a.replan_period
-                + a.lead
-            )
-
-            rt.record(
-                s,
-                (0.0, 0.0),
-                route,
-                distance
-            )
-
-            if not route:
-                time.sleep(0.15)
-
-            continue
-
-        # =========================================
-        # СЛЕДОВАНИЕ ПО ВРЕМЕННОЙ ТРАЕКТОРИИ
-        # =========================================
-
-        vx = 0.0
-        vy = 0.0
-
-        if len(route) > 1:
-
-            scheduled = Trajectory(route)
-
-            # Время маршрута закончилось
-            if now >= scheduled.end:
-
-                rt.command()
-                route = []
-
-                rt.record(
-                    s,
-                    (0.0, 0.0),
-                    route,
-                    distance
-                )
-
+            if s is None:
+                clear_since = None
                 continue
 
-            # Маршрут уже должен выполняться
-            elif now >= scheduled.start:
+            now, x, y, yaw, tw = s
 
-                target = scheduled.at(now)
+            position = (x, y)
 
-                future = min(
-                    now + 0.15,
-                    scheduled.end
+            # Проверка достижения цели
+            if math.hypot(
+                x - a.goal[0],
+                y - a.goal[1]
+            ) < 0.08:
+
+                rt.command()
+                rt.record(s, (0.0, 0.0), route)
+                rt.status = 'goal_reached'
+                return
+
+            if not tracking.update(now, allow_prediction=True):
+                route = []
+                pending_route = []
+                next_plan = now
+                if planning_task is not None:
+                    discard_task = True
+                    if planning_task.done() or planning_task.cancel():
+                        planning_task = None
+                        discard_task = False
+                vx, vy = (0.0, 0.0)
+                status = 'LOST'
+                if tracking.stamp is not None and clearance_valid(rt, now, clearance[0]):
+                    if clear_since is None or now < clear_since:
+                        clear_since = now
+                    if now - clear_since >= 5.0:
+                        vx, vy = free_velocity(rt, s)
+                        status = 'FREE_NAVIGATION'
+                    else:
+                        vx, vy = slow_velocity(rt, s)
+                        status = 'CLEARED'
+                else:
+                    clear_since = None
+                set_navigation(status, now)
+                cmd = rt.command(vx, vy, yaw)
+                rt.record(s, cmd, route)
+                time.sleep(0.05)
+                continue
+
+            clear_since = None
+            set_navigation(tracking.status, now)
+
+            # При отсутствии свежих измерений
+            # увеличиваем защитный радиус
+            radius = (
+                base_radius
+                + tracking.uncertainty_margin(0.15)
+            )
+
+            # Во время потери измерений не принимаем
+            # новые долгосрочные маршруты.
+            if tracking.status == 'PREDICTING':
+
+                pending_route = []
+
+                if planning_task is not None:
+                    discard_task = True
+                    if planning_task.done() or planning_task.cancel():
+                        planning_task = None
+                        discard_task = False
+
+            # Прогноз движения объекта
+            obstacle = tracking.trajectory(
+                now + a.horizon + a.lead + 2.0
+            )
+
+            obj = obstacle.at(now)
+
+            distance = math.hypot(
+                x - obj[0],
+                y - obj[1]
+            )
+
+            # Аварийная остановка
+            if distance <= radius:
+
+                rt.command()
+
+                route = []
+                pending_route = []
+
+                rt.record(
+                    s, (0.0, 0.0), route, distance
                 )
 
-                look = scheduled.at(future)
+                time.sleep(0.05)
+                continue
 
-                # Проверяем ошибку следования
-                tracking_error = math.hypot(
-                    x - target[0],
-                    y - target[1]
+            # =====================================
+            # ПОЛУЧЕНИЕ РЕЗУЛЬТАТА ПЛАНИРОВАНИЯ
+            # =====================================
+
+            if (
+                planning_task is not None
+                and planning_task.done()
+            ):
+
+                candidate, duration = planning_task.result()
+                if discard_task:
+                    candidate = []
+                discard_task = False
+
+                planning_task = None
+
+                # Принимаем только маршрут,
+                # время начала которого ещё не прошло
+                if (
+                    tracking.status == 'TRACKING'
+                    and candidate
+                    and candidate[0][0] >= now
+                ):
+
+                    pending_route = candidate
+
+                else:
+
+                    candidate = []
+
+                rt.plan(
+                    candidate,
+                    duration,
+                    not a.no_prediction
                 )
 
-                # Проверяем безопасность перехода
-                safe = segment_safe(
-                    (x, y),
-                    look,
-                    now,
-                    future,
-                    [obstacle],
+            # =====================================
+            # ПЕРЕКЛЮЧЕНИЕ НА НОВЫЙ МАРШРУТ
+            # =====================================
+
+            if (
+                pending_route
+                and now >= pending_route[0][0]
+            ):
+
+                candidate = Trajectory(pending_route)
+
+                if now < candidate.end:
+
+                    target = candidate.at(now)
+
+                    error = math.hypot(
+                        x - target[0],
+                        y - target[1]
+                    )
+
+                    if (
+                        error <= a.max_error
+                        and route_safe(
+                            pending_route,
+                            position,
+                            now,
+                            obstacle,
+                            radius
+                        )
+                    ):
+
+                        route = pending_route
+
+                    elif not route:
+
+                        next_plan = now
+
+                pending_route = []
+
+            # =====================================
+            # ЗАПУСК ФОНОВОГО ПЛАНИРОВАНИЯ
+            # =====================================
+
+            if (
+                tracking.status == 'TRACKING'
+                and planning_task is None
+                and not pending_route
+                and now >= next_plan
+            ):
+
+                t0 = now + a.lead
+
+                # Если робот движется, новый маршрут
+                # начинается из прогнозируемой точки
+                # действующей траектории
+                start = position
+
+                if len(route) > 1:
+
+                    scheduled = Trajectory(route)
+
+                    if scheduled.start <= t0 <= scheduled.end:
+
+                        start = scheduled.at(t0)
+
+                    elif t0 > scheduled.end:
+
+                        start = route[-1][1:]
+
+                discard_task = False
+                planning_task = executor.submit(
+                    calculate_route,
+                    rt.grid,
+                    a,
+                    start,
+                    t0,
+                    obstacle,
                     radius
+                )
+
+                next_plan = now + a.replan_period
+
+            # =====================================
+            # СЛЕДОВАНИЕ ПО ДЕЙСТВУЮЩЕМУ МАРШРУТУ
+            # =====================================
+
+            vx = 0.0
+            vy = 0.0
+
+            if len(route) > 1:
+
+                scheduled = Trajectory(route)
+
+                if now >= scheduled.end:
+
+                    route = []
+                    next_plan = now
+
+                elif now >= scheduled.start:
+
+                    target = scheduled.at(now)
+
+                    future = min(
+                        now + 0.15,
+                        scheduled.end
+                    )
+
+                    look = scheduled.at(future)
+
+                    tracking_error = math.hypot(
+                        x - target[0],
+                        y - target[1]
+                    )
+
+                    dt = future - now
+
+                    if (
+                        tracking_error > a.max_error
+                        or dt <= 0
+                        or not segment_safe(
+                            position,
+                            look,
+                            now,
+                            future,
+                            [obstacle],
+                            radius
+                        )
+                    ):
+
+                        route = []
+                        pending_route = []
+                        next_plan = now
+
+                    else:
+
+                        vx_plan = (
+                            look[0] - target[0]
+                        ) / dt
+
+                        vy_plan = (
+                            look[1] - target[1]
+                        ) / dt
+
+                        vx_correction = 1.5 * (
+                            target[0] - x
+                        )
+
+                        vy_correction = 1.5 * (
+                            target[1] - y
+                        )
+
+                        vx = vx_plan + vx_correction
+                        vy = vy_plan + vy_correction
+            # Ограничение движения при отсутствии измерений
+            if tracking.status == 'PREDICTING':
+
+                remaining = min(
+                    tracking.max_prediction_time - tracking.age,
+                    tracking.max_prediction_time
+                    - (time.monotonic() - tracking.received)
                 )
 
                 if (
-                    tracking_error > a.max_error
-                    or not safe
+                    remaining <= 0.15
+                    or tracking.filter.position_uncertainty(
+                        tracking.age + 0.15
+                    ) > tracking.max_uncertainty
                 ):
 
-                    rt.command()
+                    vx = 0.0
+                    vy = 0.0
+
                     route = []
+                    pending_route = []
 
-                    rt.record(
-                        s,
-                        (0.0, 0.0),
-                        route,
-                        distance
-                    )
+                    next_plan = now
 
-                    continue
+            # =====================================
+            # ПРОВЕРКА ФАКТИЧЕСКОЙ КОМАНДЫ
+            # =====================================
 
-                dt = future - now
+            speed = math.hypot(vx, vy)
 
-                if dt <= 0:
-                    rt.command()
-                    route = []
-                    continue
+            if speed > a.max_speed:
 
-                # Скорость вдоль рассчитанной траектории
-                vx_plan = (
-                    look[0] - target[0]
-                ) / dt
+                scale = a.max_speed / speed
 
-                vy_plan = (
-                    look[1] - target[1]
-                ) / dt
+                vx *= scale
+                vy *= scale
 
-                # Коррекция отклонения от траектории
-                vx_correction = 1.5 * (
-                    target[0] - x
+            check_time = 0.15
+
+            predicted_position = (
+                x + vx * check_time,
+                y + vy * check_time
+            )
+
+            if (
+                not rt.grid.free(
+                    rt.grid.cell(*predicted_position)
                 )
-
-                vy_correction = 1.5 * (
-                    target[1] - y
+                or not segment_safe(
+                    position,
+                    predicted_position,
+                    now,
+                    now + check_time,
+                    [obstacle],
+                    radius
                 )
-
-                vx = vx_plan + vx_correction
-                vy = vy_plan + vy_correction
-
-            else:
-                # =================================
-                # ИСПРАВЛЕНИЕ:
-                # ОЖИДАНИЕ НАЧАЛА МАРШРУТА
-                # =================================
-
-                # Раньше робот возвращался к центру
-                # начальной ячейки карты.
-                #
-                # Теперь он остается на месте.
-                # После начала маршрута будет
-                # проверена ошибка следования.
+            ):
 
                 vx = 0.0
                 vy = 0.0
 
-                # Проверяем безопасность ожидания
-                if not segment_safe(
-                    (x, y),
-                    (x, y),
-                    now,
-                    scheduled.start,
-                    [obstacle],
-                    radius
-                ):
+                route = []
+                pending_route = []
+                next_plan = now
 
-                    rt.command()
-                    route = []
+            # Отправка команды через watchdog
+            cmd = rt.command(vx, vy, yaw)
 
-                    rt.record(
-                        s,
-                        (0.0, 0.0),
-                        route,
-                        distance
-                    )
+            # Запись результатов
+            rt.record(
+                s,
+                cmd,
+                route,
+                distance
+            )
 
-                    continue
+            time.sleep(0.05)
 
-        # Отправка команд через watchdog
-        cmd = rt.command(vx, vy, yaw)
+        rt.status = 'timeout_or_interrupted'
 
-        # Сохранение результатов
-        rt.record(
-            s,
-            cmd,
-            route,
-            distance
-        )
+    finally:
 
-        time.sleep(0.05)
+        rt.command()
 
-    rt.status = 'timeout_or_interrupted'
+        if planning_task is not None:
+            planning_task.cancel()
+
+        executor.shutdown(wait=True)
 
 
 if __name__ == '__main__':

@@ -1,0 +1,3 @@
+time,plan_id,seconds,length,prediction_used,success
+2.111,1,1.0268677690000914,0,True,False
+8.316,2,5.226946770999348,0,True,False

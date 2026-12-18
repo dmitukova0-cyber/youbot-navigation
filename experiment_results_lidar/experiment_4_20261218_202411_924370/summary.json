@@ -1,0 +1,14 @@
+{
+  "success": false,
+  "status": "error",
+  "error": "stale odometry",
+  "actual_length": 8.97532534660325e-05,
+  "time_to_goal": null,
+  "wall_duration": 13.08742889000132,
+  "replans": 0,
+  "min_dynamic_distance": 2.212116523756011,
+  "min_truth_distance": 2.206687681552529,
+  "tracking_updates": 57,
+  "waiting_time": 6.752,
+  "execute": true
+}

@@ -1,0 +1,69 @@
+{
+  "runs": [
+    {
+      "success": false,
+      "status": "error",
+      "error": "stale object measurement",
+      "actual_length": 1.378092403855119,
+      "time_to_goal": null,
+      "wall_duration": 29.670384473000013,
+      "replans": 8,
+      "min_dynamic_distance": 0.8608760683292117,
+      "min_truth_distance": 0.8624618401120866,
+      "tracking_updates": 238,
+      "waiting_time": 11.136,
+      "execute": true,
+      "experiment": 3,
+      "mode": "gazebo",
+      "no_prediction": false,
+      "run": "/home/diana/catkin_ws/experiment_results_lidar/experiment_3_20261218_183546_620602",
+      "scenario": {
+        "start": [
+          0.2,
+          0.0
+        ],
+        "goal": [
+          4.2,
+          0.0
+        ],
+        "obstacle": null,
+        "seed": 42,
+        "object_speed": 0.12
+      },
+      "mean_planning_seconds": 0.05553106633346437,
+      "planned_length": 4.34142135623731,
+      "following_rmse": 0.02191342173300407,
+      "measurement_rmse_xy": [
+        0.0025307908403891114,
+        0.0009023449543909553
+      ],
+      "filter_rmse_xy": [
+        0.0025283270187726067,
+        0.0008979114887093431
+      ],
+      "prediction_rmse_by_horizon": {
+        "0.0": {
+          "rmse": 0.0026830360704641685,
+          "count": 236
+        },
+        "0.5": {
+          "rmse": 0.008392015027499209,
+          "count": 235
+        },
+        "1.0": {
+          "rmse": 0.016416796891212324,
+          "count": 230
+        },
+        "2.0": {
+          "rmse": 0.031678629272412044,
+          "count": 220
+        },
+        "3.0": {
+          "rmse": 0.041523333021081556,
+          "count": 211
+        }
+      }
+    }
+  ],
+  "note": "Different scientific tasks: descriptive metrics only. For controlled prediction comparison use experiment 3 with identical parameters and --no-prediction baseline. Missing truth is not zero error."
+}

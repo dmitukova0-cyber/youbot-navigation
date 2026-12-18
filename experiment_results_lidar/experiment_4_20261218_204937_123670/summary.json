@@ -1,0 +1,14 @@
+{
+  "success": false,
+  "status": "timeout_or_interrupted",
+  "error": null,
+  "actual_length": 0.0006611384990046943,
+  "time_to_goal": null,
+  "wall_duration": 38.89304053199885,
+  "replans": 17,
+  "min_dynamic_distance": 1.8000468143328583,
+  "min_truth_distance": 1.800052025387052,
+  "tracking_updates": 304,
+  "waiting_time": 33.181,
+  "execute": false
+}

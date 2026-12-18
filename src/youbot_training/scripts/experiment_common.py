@@ -68,6 +68,8 @@ def arguments(number):
         p.error('nonfinite geometry')
     if a.bounds[0]>=a.bounds[2] or a.bounds[1]>=a.bounds[3] or min(a.obstacle[2:])<=0:
         p.error('invalid bounds/obstacle')
+    if number == 4 and a.mode != 'gazebo':
+        p.error('Experiment 4 is Gazebo only')
     sim = a.mode == 'gazebo'
     a.odom_topic = a.odom_topic or ('/youbot/odom' if sim else '/youbot_base/mecanum_drive_controller/odom')
     a.cmd_topic = a.cmd_topic or ('/youbot/cmd_vel' if sim else '/youbot_base/mecanum_drive_controller/cmd_vel')
@@ -86,7 +88,7 @@ def make_grid(a):
     xmin,ymin,xmax,ymax = a.bounds
     w,h = int(round((xmax-xmin)/a.resolution)),int(round((ymax-ymin)/a.resolution))
     bx,by,sx,sy = a.obstacle
-    data = [100 if a.number==1 and abs(xmin+(i+.5)*a.resolution-bx)<=sx/2+a.resolution/2 and abs(ymin+(j+.5)*a.resolution-by)<=sy/2+a.resolution/2 else 0 for j in range(h) for i in range(w)]
+    data = [100 if a.number in (1,4) and abs(xmin+(i+.5)*a.resolution-bx)<=sx/2+a.resolution/2 and abs(ymin+(j+.5)*a.resolution-by)<=sy/2+a.resolution/2 else 0 for j in range(h) for i in range(w)]
     return Grid(w,h,a.resolution,data,(xmin,ymin),robot_radius=a.robot_radius+a.max_error), data
 
 
@@ -151,18 +153,47 @@ class Runtime:
 
             self.guard = subprocess.Popen(command)
 
-        self.log.save('map',dict(bounds=a.bounds,resolution=a.resolution,width=self.grid.width,height=self.grid.height,data=data,obstacle=a.obstacle if a.number==1 else None,frame=a.frame))
+        self.log.save('map',dict(bounds=a.bounds,resolution=a.resolution,width=self.grid.width,height=self.grid.height,data=data,obstacle=a.obstacle if a.number in (1,4) else None,frame=a.frame))
     def snapshot(self):
-        r=self.rospy; now=r.Time.now().to_sec()
+        r=self.rospy
         if self.guard is not None and self.guard.poll() is not None: raise RuntimeError('watchdog exited')
         if 'odom' not in self.state:
             if time.monotonic()-self.started>10: raise RuntimeError('no odometry')
             time.sleep(.05); return None
-        od,received=self.state['odom']
+        od, received = self.state['odom']
 
-        if not (0<od.header.stamp.to_sec()<=now+.02 and now-od.header.stamp.to_sec()<=self.a.timeout and time.monotonic()-received<=self.a.timeout): 
-            raise RuntimeError('stale odometry')
-        
+        # Read current time after obtaining odometry
+        now = r.Time.now().to_sec()
+
+        stamp = od.header.stamp.to_sec()
+        ros_age = now - stamp
+        wall_age = time.monotonic() - received
+
+        future_tolerance = (
+            0.05 if self.a.mode == 'gazebo' else 0.02
+        )
+
+        reason = None
+
+        if stamp <= 0:
+            reason = 'invalid timestamp'
+        elif ros_age < -future_tolerance:
+            reason = 'future timestamp'
+        elif ros_age > self.a.timeout:
+            reason = 'ROS time timeout'
+        elif wall_age > self.a.timeout:
+            reason = 'wall time timeout'
+
+        if reason is not None:
+            r.logerr(
+                '[ODOM ERROR] reason=%s now=%.6f '
+                'stamp=%.6f ros_age=%.6f '
+                'wall_age=%.6f timeout=%.3f',
+                reason, now, stamp,
+                ros_age, wall_age, self.a.timeout
+            )
+            raise RuntimeError('stale odometry: ' + reason)
+
         if od.header.frame_id.lstrip('/')!=self.a.frame or od.child_frame_id.lstrip('/')!=self.a.base_frame: raise RuntimeError('odometry frame mismatch')
         q=od.pose.pose.orientation; p=od.pose.pose.position
         values=[p.x,p.y,q.x,q.y,q.z,q.w,od.twist.twist.linear.x,od.twist.twist.linear.y,od.twist.twist.angular.z]
@@ -231,41 +262,315 @@ class Runtime:
         self.log.close(); print(self.log.root)
 
 
+
 class Tracking:
-    def __init__(self,rt):
-        self.rt=rt; self.filter=KalmanCV(measurement_noise=rt.a.noise_std**2); self.stamp=None; self.estimate=None
-    def update(self,now,required=True):
-        rt=self.rt
-        entry=rt.state.get('measurement')
-        if entry is None:
-            if required: rt.command()
+
+    def __init__(self, rt):
+
+        self.rt = rt
+
+        self.filter = KalmanCV(
+            measurement_noise=rt.a.noise_std**2
+        )
+
+        self.stamp = None
+        self.estimate = None
+
+        # Время получения последнего принятого измерения
+        self.received = None
+
+        # Параметры обработки потери объекта
+        self.max_prediction_time = 1.0
+        self.max_uncertainty = 0.2
+        self.sigma_factor = 3.0
+
+        # Состояние отслеживания
+        self.status = 'LOST'
+        self.age = math.inf
+        self.sigma = math.inf
+
+    # =====================================
+    # ИЗМЕНЕНИЕ СОСТОЯНИЯ ОТСЛЕЖИВАНИЯ
+    # =====================================
+
+    def set_status(self, status):
+
+        if self.status != status:
+
+            self.rt.rospy.loginfo(
+                'Tracking: %s -> %s',
+                self.status,
+                status
+            )
+
+            self.status = status
+
+    # =====================================
+    # ПРОГНОЗ ПРИ ОТСУТСТВИИ ИЗМЕРЕНИЙ
+    # =====================================
+
+    def handle_missing(self, now):
+
+        if self.stamp is None:
+
+            self.set_status('LOST')
             return False
-        msg,received=entry; stamp=msg.header.stamp.to_sec()
-        # A callback may arrive just after the robot snapshot. Defer it until
-        # its timestamp is covered by the next control tick, never extrapolate backwards.
-        if stamp>now: return False
-        if not (0<stamp<=now+.02 and now-stamp<=rt.a.timeout and time.monotonic()-received<=rt.a.timeout):
-            if required: raise RuntimeError('stale object measurement')
+
+        self.age = now - self.stamp
+
+        wall_age = (
+            time.monotonic() - self.received
+        )
+
+        if self.age < 0:
+
+            self.set_status('LOST')
             return False
-        if msg.header.frame_id!=rt.a.frame: raise RuntimeError('measurement frame mismatch')
-        if self.stamp is not None and stamp<self.stamp: raise RuntimeError('measurement time reversed')
-        if stamp==self.stamp: return True
-        started=time.perf_counter(); self.estimate=self.filter.update([msg.point.x,msg.point.y],None if self.stamp is None else stamp-self.stamp)
-        duration=time.perf_counter()-started
-        frequency=1/(stamp-self.stamp) if self.stamp is not None else None
-        self.stamp=stamp; rt.tracking_updates+=1; x,y,vx,vy=map(float,self.estimate)
-        rt.log.row('tracking',time=stamp,measured_x=msg.point.x,measured_y=msg.point.y,estimated_x=x,estimated_y=y,vx=vx,vy=vy,seconds=duration,frequency=frequency)
-        # Truth is logged on its own clock by the simulator, never fed to Kalman.
-        route=[]
-        for h in [0.,.5,1.,2.,3.]:
-            rt.log.row('predictions',time=stamp,target_time=stamp+h,horizon=h,x=x+vx*h,y=y+vy*h)
-            route.append((stamp+h,x+vx*h,y+vy*h))
-        rt.publish_path('prediction',route)
+
+        self.sigma = (
+            self.filter.position_uncertainty(
+                self.age
+            )
+        )
+
+        if (
+            self.age > self.max_prediction_time
+            or wall_age > self.max_prediction_time
+            or self.sigma > self.max_uncertainty
+        ):
+
+            self.set_status('LOST')
+            return False
+
+        if (
+            self.age <= self.rt.a.timeout
+            and wall_age <= self.rt.a.timeout
+        ):
+
+            self.set_status('TRACKING')
+
+        else:
+
+            self.set_status('PREDICTING')
+
         return True
-    def trajectory(self,end):
-        x,y,vx,vy=map(float,self.estimate)
-        if self.rt.a.no_prediction: vx=vy=0.
-        return Trajectory([(self.stamp,x,y),(end,x+vx*(end-self.stamp),y+vy*(end-self.stamp))])
+
+    # =====================================
+    # ОБНОВЛЕНИЕ ФИЛЬТРА КАЛМАНА
+    # =====================================
+
+    def update(
+        self,
+        now,
+        required=True,
+        allow_prediction=False
+    ):
+
+        rt = self.rt
+
+        entry = rt.state.get('measurement')
+
+        if entry is None:
+
+            if allow_prediction:
+                return self.handle_missing(now)
+
+            if required:
+                rt.command()
+
+            return False
+
+        msg, received = entry
+
+        stamp = msg.header.stamp.to_sec()
+
+        # Измерение новее снимка одометрии
+        if stamp > now:
+
+            if allow_prediction:
+                return self.handle_missing(now)
+
+            return False
+
+        # Проверка свежести измерения
+        fresh = (
+            0 < stamp <= now + 0.02
+            and now - stamp <= rt.a.timeout
+            and time.monotonic() - received
+                <= rt.a.timeout
+        )
+
+        if not fresh:
+
+            if allow_prediction:
+                return self.handle_missing(now)
+
+            if required:
+                raise RuntimeError(
+                    'stale object measurement'
+                )
+
+            return False
+
+        # Проверка системы координат
+        if msg.header.frame_id != rt.a.frame:
+
+            raise RuntimeError(
+                'measurement frame mismatch'
+            )
+
+        # Проверка временной последовательности
+        if (
+            self.stamp is not None
+            and stamp < self.stamp
+        ):
+
+            raise RuntimeError(
+                'measurement time reversed'
+            )
+
+        # Повторное измерение не корректирует фильтр
+        if stamp == self.stamp:
+
+            if allow_prediction:
+                return self.handle_missing(now)
+
+            return True
+
+        # =================================
+        # НОВОЕ ИЗМЕРЕНИЕ
+        # =================================
+
+        started = time.perf_counter()
+
+        dt = (
+            None
+            if self.stamp is None
+            else stamp - self.stamp
+        )
+
+        self.estimate = self.filter.update(
+            [msg.point.x, msg.point.y],
+            dt
+        )
+
+        duration = (
+            time.perf_counter() - started
+        )
+
+        frequency = (
+            None
+            if dt is None
+            else 1.0 / dt
+        )
+
+        self.stamp = stamp
+        self.received = received
+
+        self.age = now - stamp
+
+        self.sigma = (
+            self.filter.position_uncertainty(
+                self.age
+            )
+        )
+
+        self.set_status('TRACKING')
+
+        rt.tracking_updates += 1
+
+        x, y, vx, vy = map(
+            float,
+            self.estimate
+        )
+
+        # Сохранение результатов фильтрации
+        rt.log.row(
+            'tracking',
+            time=stamp,
+            measured_x=msg.point.x,
+            measured_y=msg.point.y,
+            estimated_x=x,
+            estimated_y=y,
+            vx=vx,
+            vy=vy,
+            seconds=duration,
+            frequency=frequency
+        )
+
+        # Сохранение прогнозов
+        route = []
+
+        for h in [0., 0.5, 1., 2., 3.]:
+
+            px = x + vx * h
+            py = y + vy * h
+
+            rt.log.row(
+                'predictions',
+                time=stamp,
+                target_time=stamp + h,
+                horizon=h,
+                x=px,
+                y=py
+            )
+
+            route.append(
+                (stamp + h, px, py)
+            )
+
+        rt.publish_path(
+            'prediction',
+            route
+        )
+
+        return True
+
+    # =====================================
+    # ПРОГНОЗ ТРАЕКТОРИИ ПРЕПЯТСТВИЯ
+    # =====================================
+
+    def trajectory(self, end):
+
+        x, y, vx, vy = map(
+            float,
+            self.estimate
+        )
+
+        if self.rt.a.no_prediction:
+            vx = vy = 0.
+
+        dt = end - self.stamp
+
+        return Trajectory([
+            (self.stamp, x, y),
+            (
+                end,
+                x + vx * dt,
+                y + vy * dt
+            )
+        ])
+
+    # =====================================
+    # ДОПОЛНИТЕЛЬНЫЙ ЗАЩИТНЫЙ РАДИУС
+    # =====================================
+
+    def uncertainty_margin(self, future=0.0):
+
+        if self.status == 'LOST':
+            return math.inf
+
+        if self.status == 'TRACKING':
+            return 0.0
+
+        sigma = (
+            self.filter.position_uncertainty(
+                self.age + future
+            )
+        )
+
+        return self.sigma_factor * sigma
+
 
 
 # def follow_static(route, x, y, index):

@@ -57,8 +57,14 @@ def main():
                     m, received = snap[k]
                     stamp = m.header.stamp.to_sec()
 
+                    future_tolerance = (
+                        0.05
+                        if a.mode == 'gazebo' and k == 'odom'
+                        else 0.02
+                    )
+
                     ok = ok and (
-                        0 < stamp <= now + .02
+                        0 < stamp <= now + future_tolerance
                         and now - stamp <= a.timeout
                         and mono - received <= a.timeout
                     )

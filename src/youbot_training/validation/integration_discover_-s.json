@@ -1,0 +1,6 @@
+{
+  "method": "discover",
+  "source": "-s",
+  "passed": false,
+  "error": "ConnectionResetError(104, 'Connection reset by peer')"
+}

@@ -1,0 +1,57 @@
+{
+  "mode": "gazebo",
+  "execute": true,
+  "zone_confirmed": false,
+  "estop_confirmed": false,
+  "driver_timeout_confirmed": false,
+  "sensor_confirmed": false,
+  "without_person": false,
+  "no_prediction": false,
+  "goal": [
+    4.2,
+    0.0
+  ],
+  "start": [
+    0.2,
+    0.0
+  ],
+  "obstacle": [
+    2.0,
+    0.0,
+    0.8,
+    1.6
+  ],
+  "bounds": [
+    -1.0,
+    -3.0,
+    6.0,
+    3.0
+  ],
+  "resolution": 0.2,
+  "robot_radius": 0.4,
+  "object_radius": 0.3,
+  "max_error": 0.15,
+  "max_speed": 0.2,
+  "duration": 120.0,
+  "timeout": 0.5,
+  "step": 0.25,
+  "horizon": 50.0,
+  "replan_period": 2.0,
+  "lead": 0.7,
+  "noise_std": 0.001,
+  "seed": 42,
+  "object_speed": 0.12,
+  "object_x": 2.0,
+  "object_y": -2.0,
+  "odom_topic": "/youbot/odom",
+  "cmd_topic": "/youbot/cmd_vel",
+  "frame": "youbot/odom",
+  "base_frame": "youbot/base_link",
+  "tracking_topic": "/experiment/measurement",
+  "safety_topic": "/experiment/safety_clear",
+  "output": "/home/diana/catkin_ws/experiment_results_lidar",
+  "number": 3,
+  "synthetic_measurements": true,
+  "map_source": "predefined_known_map",
+  "ground_truth_source": "gazebo"
+}

@@ -1,0 +1,1 @@
+/home/diana/catkin_ws/experiment_results_lidar/experiment_2_20261218_004647_880101

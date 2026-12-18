@@ -1,0 +1,64 @@
+{
+  "success": false,
+  "status": "timeout_or_interrupted",
+  "error": null,
+  "actual_length": 1.9082429110920518,
+  "time_to_goal": null,
+  "wall_duration": 53.130240383001365,
+  "replans": 0,
+  "min_dynamic_distance": null,
+  "min_truth_distance": 1.025938818414636,
+  "tracking_updates": 397,
+  "waiting_time": 0.0,
+  "execute": true,
+  "experiment": 2,
+  "mode": "gazebo",
+  "no_prediction": false,
+  "run": "/home/diana/catkin_ws/experiment_results_lidar/experiment_2_20261218_030658_484455",
+  "scenario": {
+    "start": [
+      0.2,
+      0.0
+    ],
+    "goal": [
+      4.2,
+      0.0
+    ],
+    "obstacle": null,
+    "seed": 42,
+    "object_speed": 0.12
+  },
+  "mean_planning_seconds": 0.0,
+  "planned_length": 4.0,
+  "following_rmse": 5.550484444788373e-05,
+  "measurement_rmse_xy": [
+    0.10644648059985316,
+    0.0007763799753955396
+  ],
+  "filter_rmse_xy": [
+    0.10644652602531221,
+    0.0007628844669185808
+  ],
+  "prediction_rmse_by_horizon": {
+    "0.0": {
+      "rmse": 0.10644925972296534,
+      "count": 395
+    },
+    "0.5": {
+      "rmse": 0.11552848812193152,
+      "count": 394
+    },
+    "1.0": {
+      "rmse": 0.1256299038305558,
+      "count": 394
+    },
+    "2.0": {
+      "rmse": 0.1433401520525969,
+      "count": 390
+    },
+    "3.0": {
+      "rmse": 0.17363164908215345,
+      "count": 390
+    }
+  }
+}

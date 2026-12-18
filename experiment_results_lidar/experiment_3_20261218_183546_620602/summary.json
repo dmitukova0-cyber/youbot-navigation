@@ -1,0 +1,14 @@
+{
+  "success": false,
+  "status": "error",
+  "error": "stale object measurement",
+  "actual_length": 1.378092403855119,
+  "time_to_goal": null,
+  "wall_duration": 29.670384473000013,
+  "replans": 8,
+  "min_dynamic_distance": 0.8608760683292117,
+  "min_truth_distance": 0.8624618401120866,
+  "tracking_updates": 238,
+  "waiting_time": 11.136,
+  "execute": true
+}

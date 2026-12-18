@@ -166,8 +166,121 @@ def segment_safe(a,b,t0,t1,trajectories,radius):
                 return False
     return True
 
-def space_time_astar(grid,start,goal,trajectories,start_time,planning_time_step=.2,
-                     speed=.5,horizon=12.,dynamic_radius=.8,time_weight=.1,max_expansions=200000):
+# def space_time_astar(grid,start,goal,trajectories,start_time,planning_time_step=.2,
+#                      speed=.5,horizon=12.,dynamic_radius=.8,time_weight=.1,max_expansions=200000):
+
+#     if not all(
+#         math.isfinite(v) and v > 0
+#         for v in (
+#             planning_time_step,
+#             speed,
+#             horizon,
+#             dynamic_radius,
+#             time_weight
+#         )
+#     ):
+#         raise ValueError(
+#             "planning parameters must be finite and positive"
+#         )
+
+#     if not trajectories or not grid.free(start) or not grid.free(goal): 
+#         return []
+
+#     end = min(
+#         start_time + horizon,
+#         min(o.end for o in trajectories)
+#     )
+
+#     steps=int(math.floor(
+#         (end-start_time)/planning_time_step+1e-8
+#     ))
+
+#     if steps < 0 or not segment_safe(
+#         grid.world(start),
+#         grid.world(start),
+#         start_time,
+#         start_time,
+#         trajectories,
+#         dynamic_radius
+#     ):
+#         return []
+
+#     initial=(*start,0)
+#     costs={initial:0.}
+#     parent={}
+
+# #эвристика
+#     def heuristic(p):
+#         d=math.hypot(
+#             p[0]-goal[0],
+#             p[1]-goal[1]
+#         )*grid.res
+#         return d+time_weight*d/speed
+
+#     queue=[(heuristic(start),0.,initial)]; expanded=0
+
+#     while queue and expanded<max_expansions:
+#         _, g, current = heapq.heappop(queue)
+
+#         if g>costs[current]+1e-9: 
+#             continue
+
+#         xy=current[:2]; 
+#         k=current[2]; 
+#         t0=start_time+k*planning_time_step
+
+#     if xy == goal and segment_safe(
+#         grid.world(xy),
+#         grid.world(xy),
+#         t0,
+#         end,
+#         trajectories,
+#         dynamic_radius
+#     ):
+#         return reconstruct(parent,current)
+
+#         expanded+=1
+
+#         for nxt,length in list(grid.neighbours(xy))+[(xy,0.)]:
+
+#             ticks = max(
+#                 1,
+#                 int(math.ceil(
+#                     length/speed/planning_time_step-1e-9
+#                 ))
+#             )
+
+#             nk = k+ticks
+
+#             if nk > steps:
+#                  continue
+
+#             t1 = start_time+nk*planning_time_step
+
+#             if not segment_safe(
+#                 grid.world(xy),
+#                 grid.world(nxt),
+#                 t0,
+#                 t1,
+#                 trajectories,
+#                 dynamic_radius
+#             ):
+#                 continue
+
+#             state = (*nxt,nk); 
+#             ng = g+length+time_weight*ticks*planning_time_step
+
+#             if ng+1e-9 <costs.get(state,float('inf')):
+#                 costs[state]=ng; parent[state]=current
+#                 heapq.heappush(queue,(ng+heuristic(nxt),ng,state))
+#     return []
+def space_time_astar(
+    grid, start, goal, trajectories,
+    start_time, planning_time_step=.2,
+    speed=.5, horizon=12., dynamic_radius=.8,
+    time_weight=.1, max_expansions=200000,
+    debug=False
+):
 
     if not all(
         math.isfinite(v) and v > 0
@@ -183,7 +296,7 @@ def space_time_astar(grid,start,goal,trajectories,start_time,planning_time_step=
             "planning parameters must be finite and positive"
         )
 
-    if not trajectories or not grid.free(start) or not grid.free(goal): 
+    if not trajectories or not grid.free(start) or not grid.free(goal):
         return []
 
     end = min(
@@ -191,8 +304,8 @@ def space_time_astar(grid,start,goal,trajectories,start_time,planning_time_step=
         min(o.end for o in trajectories)
     )
 
-    steps=int(math.floor(
-        (end-start_time)/planning_time_step+1e-8
+    steps = int(math.floor(
+        (end - start_time) / planning_time_step + 1e-8
     ))
 
     if steps < 0 or not segment_safe(
@@ -205,58 +318,72 @@ def space_time_astar(grid,start,goal,trajectories,start_time,planning_time_step=
     ):
         return []
 
-    initial=(*start,0)
-    costs={initial:0.}
-    parent={}
+    initial = (*start, 0)
+    costs = {initial: 0.}
+    parent = {}
 
-#эвристика
+    # Эвристическая функция
     def heuristic(p):
-        d=math.hypot(
-            p[0]-goal[0],
-            p[1]-goal[1]
-        )*grid.res
-        return d+time_weight*d/speed
+        d = math.hypot(
+            p[0] - goal[0],
+            p[1] - goal[1]
+        ) * grid.res
 
-    queue=[(heuristic(start),0.,initial)]; expanded=0
+        return d + time_weight * d / speed
 
-    while queue and expanded<max_expansions:
+    queue = [(heuristic(start), 0., initial)]
+    expanded = 0
+
+    while queue and expanded < max_expansions:
+
         _, g, current = heapq.heappop(queue)
 
-        if g>costs[current]+1e-9: 
+        if g > costs[current] + 1e-9:
             continue
 
-        xy=current[:2]; 
-        k=current[2]; 
-        t0=start_time+k*planning_time_step
+        xy = current[:2]
+        k = current[2]
 
-    if xy == goal and segment_safe(
-        grid.world(xy),
-        grid.world(xy),
-        t0,
-        end,
-        trajectories,
-        dynamic_radius
-    ):
-        return reconstruct(parent,current)
+        t0 = start_time + k * planning_time_step
 
-        expanded+=1
+        # Проверка достижения цели
+        if xy == goal and segment_safe(
+            grid.world(xy),
+            grid.world(xy),
+            t0,
+            end,
+            trajectories,
+            dynamic_radius
+        ):
+            if debug:
+                print(
+                    '[STA*] SUCCESS:',
+                    'expanded=', expanded,
+                    'travel_time=', t0-start_time,
+                    flush=True
+                )
+            return reconstruct(parent, current)
 
-        for nxt,length in list(grid.neighbours(xy))+[(xy,0.)]:
+        expanded += 1
+
+        # Перебор соседних клеток и ожидание
+        for nxt, length in list(grid.neighbours(xy)) + [(xy, 0.)]:
 
             ticks = max(
                 1,
                 int(math.ceil(
-                    length/speed/planning_time_step-1e-9
+                    length / speed / planning_time_step - 1e-9
                 ))
             )
 
-            nk = k+ticks
+            nk = k + ticks
 
             if nk > steps:
-                 continue
+                continue
 
-            t1 = start_time+nk*planning_time_step
+            t1 = start_time + nk * planning_time_step
 
+            # Проверка безопасности перехода
             if not segment_safe(
                 grid.world(xy),
                 grid.world(nxt),
@@ -267,10 +394,31 @@ def space_time_astar(grid,start,goal,trajectories,start_time,planning_time_step=
             ):
                 continue
 
-            state = (*nxt,nk); 
-            ng = g+length+time_weight*ticks*planning_time_step
+            state = (*nxt, nk)
 
-            if ng+1e-9 <costs.get(state,float('inf')):
-                costs[state]=ng; parent[state]=current
-                heapq.heappush(queue,(ng+heuristic(nxt),ng,state))
+            ng = (
+                g
+                + length
+                + time_weight * ticks * planning_time_step
+            )
+
+            if ng + 1e-9 < costs.get(state, float('inf')):
+
+                costs[state] = ng
+                parent[state] = current
+
+                heapq.heappush(
+                    queue,
+                    (ng + heuristic(nxt), ng, state)
+                )
+
+    if debug:
+        print(
+            '[STA*] FAILED:',
+            'expanded=', expanded,
+            'queue=', len(queue),
+            'limit=', max_expansions,
+            'horizon=', end-start_time,
+            flush=True
+        )
     return []

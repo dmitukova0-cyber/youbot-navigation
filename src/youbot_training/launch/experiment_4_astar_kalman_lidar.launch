@@ -1,0 +1,130 @@
+<launch>
+  <arg name="gui" default="true"/>
+  <arg name="rviz" default="false"/>
+  <arg name="no_prediction" default="false"/>
+  <arg name="execute" default="false"/>
+
+  <arg name="execute_flag" value="$(eval '--execute' if arg('execute') else '')"/>
+  <arg name="baseline_flag" value="$(eval '--no-prediction' if arg('no_prediction') else '')"/>
+
+  <arg name="start_x" default="0.2"/>
+  <arg name="start_y" default="0.0"/>
+  <arg name="goal_x" default="5.2"/>
+  <arg name="goal_y" default="0.0"/>
+
+  <arg name="obstacle_x" default="3.5"/>
+  <arg name="obstacle_y" default="0.0"/>
+  <arg name="obstacle_sx" default="0.5"/>
+  <arg name="obstacle_sy" default="1.2"/>
+
+  <arg name="object_speed" default="0.12"/>
+  <arg name="object_x" default="2.0"/>
+  <arg name="object_y" default="-2.0"/>
+
+  <arg name="seed" default="42"/>
+  <arg name="noise_std" default="0.001"/>
+  <arg name="speed" default="0.2"/>
+  <arg name="duration" default="180"/>
+
+  <arg name="output" default="$(env HOME)/catkin_ws/experiment_results_lidar"/>
+
+  <include file="$(find youbot_training)/launch/experiment_gazebo.launch">
+    <arg name="gui" value="$(arg gui)"/>
+    <arg name="start_x" value="$(arg start_x)"/>
+    <arg name="start_y" value="$(arg start_y)"/>
+  </include>
+
+  <node pkg="youbot_training"
+        type="experiment_scene.py"
+        name="experiment_scene"
+        args="
+          --experiment 4
+          --mode gazebo
+          --start $(arg start_x) $(arg start_y)
+          --goal $(arg goal_x) $(arg goal_y)
+          --max-speed $(arg speed)
+          --step 0.5
+          --horizon 80.0
+          --lead 6.0
+          --duration $(arg duration)
+          --output $(arg output)
+          --obstacle $(arg obstacle_x) $(arg obstacle_y) $(arg obstacle_sx) $(arg obstacle_sy)
+          --object-speed $(arg object_speed)
+          --object-x $(arg object_x)
+          --object-y $(arg object_y)
+          --seed $(arg seed)
+          --noise-std $(arg noise_std)"
+        output="screen">
+
+    <param name="synthetic_measurements" value="false"/>
+
+  </node>
+
+  <node pkg="youbot_training"
+        type="lidar_object_tracker.py"
+        name="lidar_object_tracker"
+        output="screen">
+
+    <param name="fixed_frame" value="youbot/odom"/>
+    <param name="object_size" value="0.4"/>
+    <param name="min_points" value="5"/>
+    <param name="edge_margin_deg" value="2.0"/>
+
+    <rosparam param="roi">[1.5, 2.5, -2.3, 2.3]</rosparam>
+
+    <remap from="/tracked_object/position"
+           to="/experiment/measurement"/>
+
+  </node>
+
+  <node pkg="youbot_training" type="lidar_clearance.py"
+        name="lidar_clearance" output="screen">
+    <param name="length" value="0.8"/>
+    <param name="half_width" value="0.55"/>
+    <param name="future_tolerance" value="0.02"/>
+  </node>
+
+  <node pkg="youbot_training"
+        type="experiment_4_astar_kalman.py"
+        name="experiment_4"
+        args="
+          --mode gazebo
+          --start $(arg start_x) $(arg start_y)
+          --goal $(arg goal_x) $(arg goal_y)
+          --max-speed $(arg speed)
+          --step 0.25
+          --horizon 65.0
+          --lead 2.0
+          --duration $(arg duration)
+          --output $(arg output)
+          --obstacle $(arg obstacle_x) $(arg obstacle_y) $(arg obstacle_sx) $(arg obstacle_sy)
+          --object-speed $(arg object_speed)
+          --object-x $(arg object_x)
+          --object-y $(arg object_y)
+          --seed $(arg seed)
+          --noise-std $(arg noise_std)
+          --frame youbot/odom
+          --tracking-topic /experiment/measurement
+          $(arg execute_flag)
+          $(arg baseline_flag)"
+        output="screen"/>
+
+  <node pkg="youbot_training"
+        type="gazebo_object_tracker.py"
+        name="experiment_truth_tracker">
+
+    <param name="model_name" value="experiment_person"/>
+    <param name="fixed_frame" value="youbot/odom"/>
+    <param name="publish_rate" value="20"/>
+
+    <remap from="/tracked_object/position"
+           to="/experiment/truth"/>
+
+  </node>
+
+  <node if="$(arg rviz)"
+        pkg="rviz"
+        type="rviz"
+        name="rviz"
+        args="-d $(find youbot_training)/config/experiments.rviz"/>
+</launch>

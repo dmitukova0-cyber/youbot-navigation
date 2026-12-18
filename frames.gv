@@ -1,0 +1,20 @@
+digraph G {
+"youbot/odom" -> "youbot/base_link"[label="Broadcaster: /gazebo\nAverage rate: 10000.000 Hz\nMost recent transform: 0.000 ( 808.118 sec old)\nBuffer length: 0.000 sec\n"];
+"youbot/base_link" -> "youbot/base_laser_front_link"[label="Broadcaster: /youbot/robot_state_publisher\nAverage rate: 10000.000 Hz\nMost recent transform: 0.000 ( 808.118 sec old)\nBuffer length: 0.000 sec\n"];
+"youbot/base_link" -> "youbot/caster_link_bl"[label="Broadcaster: /youbot/robot_state_publisher\nAverage rate: 10000.000 Hz\nMost recent transform: 0.000 ( 808.118 sec old)\nBuffer length: 0.000 sec\n"];
+"youbot/base_link" -> "youbot/caster_link_br"[label="Broadcaster: /youbot/robot_state_publisher\nAverage rate: 10000.000 Hz\nMost recent transform: 0.000 ( 808.118 sec old)\nBuffer length: 0.000 sec\n"];
+"youbot/base_link" -> "youbot/caster_link_fl"[label="Broadcaster: /youbot/robot_state_publisher\nAverage rate: 10000.000 Hz\nMost recent transform: 0.000 ( 808.118 sec old)\nBuffer length: 0.000 sec\n"];
+"youbot/base_link" -> "youbot/caster_link_fr"[label="Broadcaster: /youbot/robot_state_publisher\nAverage rate: 10000.000 Hz\nMost recent transform: 0.000 ( 808.118 sec old)\nBuffer length: 0.000 sec\n"];
+"youbot/caster_link_bl" -> "youbot/wheel_link_bl"[label="Broadcaster: /youbot/robot_state_publisher\nAverage rate: 20.204 Hz\nMost recent transform: 808.093 ( 0.025 sec old)\nBuffer length: 4.900 sec\n"];
+"youbot/caster_link_br" -> "youbot/wheel_link_br"[label="Broadcaster: /youbot/robot_state_publisher\nAverage rate: 20.204 Hz\nMost recent transform: 808.093 ( 0.025 sec old)\nBuffer length: 4.900 sec\n"];
+"youbot/caster_link_fl" -> "youbot/wheel_link_fl"[label="Broadcaster: /youbot/robot_state_publisher\nAverage rate: 20.204 Hz\nMost recent transform: 808.093 ( 0.025 sec old)\nBuffer length: 4.900 sec\n"];
+"youbot/caster_link_fr" -> "youbot/wheel_link_fr"[label="Broadcaster: /youbot/robot_state_publisher\nAverage rate: 20.204 Hz\nMost recent transform: 808.093 ( 0.025 sec old)\nBuffer length: 4.900 sec\n"];
+edge [style=invis];
+ subgraph cluster_legend { style=bold; color=black; label ="view_frames Result";
+"Recorded at time: 808.118"[ shape=plaintext ] ;
+ }->"youbot/base_footprint";
+edge [style=invis];
+ subgraph cluster_legend { style=bold; color=black; label ="view_frames Result";
+"Recorded at time: 808.118"[ shape=plaintext ] ;
+ }->"youbot/odom";
+}

@@ -1,0 +1,23 @@
+[31mRLException: ERROR: could not contact master [http://127.0.0.1:38695/][0m
+[31mThe traceback for the exception was written to the log file[0m
+... logging to /home/diana/.ros/log/c956050c-fad6-11f1-acb6-87c30febe501/roslaunch-cat2-9794.log
+Checking log directory for disk usage. This may take a while.
+Press Ctrl-C to interrupt
+Done checking log file disk usage. Usage is <1GB.
+]2;roscore
+[1mstarted roslaunch server http://127.0.0.1:40353/[0m
+ros_comm version 1.17.4
+
+
+SUMMARY
+========
+
+PARAMETERS
+ * /rosdistro: noetic
+ * /rosversion: 1.17.4
+
+NODES
+
+auto-starting new master
+[1mprocess[master]: started with pid [9810][0m
+[master] killing on exit

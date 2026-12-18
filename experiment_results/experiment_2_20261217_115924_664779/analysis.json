@@ -1,0 +1,64 @@
+{
+  "success": false,
+  "status": "timeout_or_interrupted",
+  "error": null,
+  "actual_length": 0.002375318299349313,
+  "time_to_goal": null,
+  "wall_duration": 120.01297114699992,
+  "replans": 0,
+  "min_dynamic_distance": null,
+  "min_truth_distance": 1.5,
+  "tracking_updates": 1999,
+  "waiting_time": 112.75,
+  "execute": false,
+  "experiment": 2,
+  "mode": "gazebo",
+  "no_prediction": false,
+  "run": "/home/diana/catkin_ws/experiment_results/experiment_2_20261217_115924_664779",
+  "scenario": {
+    "start": [
+      0.2,
+      0.0
+    ],
+    "goal": [
+      4.2,
+      0.0
+    ],
+    "obstacle": null,
+    "seed": 42,
+    "object_speed": 0.12
+  },
+  "mean_planning_seconds": 0.0,
+  "planned_length": 4.0,
+  "following_rmse": 0.0013361366072517425,
+  "measurement_rmse_xy": [
+    0.05006469439019731,
+    0.05043864789522424
+  ],
+  "filter_rmse_xy": [
+    0.02020234030555384,
+    0.018432595560730746
+  ],
+  "prediction_rmse_by_horizon": {
+    "0.0": {
+      "rmse": 0.027347671435185763,
+      "count": 1999
+    },
+    "0.5": {
+      "rmse": 0.04738467103560314,
+      "count": 1992
+    },
+    "1.0": {
+      "rmse": 0.0695091773037547,
+      "count": 1983
+    },
+    "2.0": {
+      "rmse": 0.11579696190059607,
+      "count": 1967
+    },
+    "3.0": {
+      "rmse": 0.16387760791221231,
+      "count": 1950
+    }
+  }
+}

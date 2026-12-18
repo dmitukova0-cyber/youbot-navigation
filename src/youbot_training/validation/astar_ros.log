@@ -1,10 +1,10 @@
-[INFO] [1789735734.054155]: Static A*: 19 waypoints
-... logging to /home/diana/.ros/log/4ca41cba-b35f-11f1-b90b-adaeb1e898f7/roslaunch-cat2-6185.log
+[INFO] [1797593581.732073]: Static A*: 19 waypoints
+... logging to /home/diana/.ros/log/c6a56910-fad6-11f1-acb6-87c30febe501/roslaunch-cat2-9685.log
 Checking log directory for disk usage. This may take a while.
 Press Ctrl-C to interrupt
 Done checking log file disk usage. Usage is <1GB.
 ]2;roscore
-[1mstarted roslaunch server http://cat2:38853/[0m
+[1mstarted roslaunch server http://127.0.0.1:34317/[0m
 ros_comm version 1.17.4
 
 
@@ -18,11 +18,11 @@ PARAMETERS
 NODES
 
 auto-starting new master
-[1mprocess[master]: started with pid [6193][0m
-[1mROS_MASTER_URI=http://cat2:11321/[0m
-]2;roscore http://cat2:11321/
-[1msetting /run_id to 4ca41cba-b35f-11f1-b90b-adaeb1e898f7[0m
-[1mprocess[rosout-1]: started with pid [6203][0m
+[1mprocess[master]: started with pid [9699][0m
+[1mROS_MASTER_URI=http://127.0.0.1:58049/[0m
+]2;roscore http://127.0.0.1:58049/
+[1msetting /run_id to c6a56910-fad6-11f1-acb6-87c30febe501[0m
+[1mprocess[rosout-1]: started with pid [9723][0m
 started core service [/rosout]
 [rosout-1] killing on exit
 [master] killing on exit
