@@ -1,0 +1,108 @@
+{
+  "mode": "gazebo",
+  "execute": true,
+  "zone_confirmed": false,
+  "estop_confirmed": false,
+  "driver_timeout_confirmed": false,
+  "sensor_confirmed": false,
+  "without_person": false,
+  "no_prediction": false,
+  "prediction_method": "kalman",
+  "preferred_velocity": "mean",
+  "process_noise": 0.1,
+  "max_measurement_gap": 1.0,
+  "motion_scenario": "original",
+  "scene": "original",
+  "scene_file": "/home/diana/catkin_ws/src/youbot_training/config/scenes.json",
+  "lidar_layout": "front",
+  "measurement_source": "lidar",
+  "prediction_step": 0.2,
+  "repulsive_gain": 0.008,
+  "influence_distance": 0.75,
+  "relaxation_time": 0.8,
+  "max_object_speed": 0.8,
+  "max_object_acceleration": 1.0,
+  "object_radius": 0.3,
+  "goal": [
+    5.2,
+    0.0
+  ],
+  "start": [
+    0.2,
+    0.0
+  ],
+  "obstacle": [
+    3.5,
+    0.0,
+    0.5,
+    1.2
+  ],
+  "bounds": [
+    -1.0,
+    -3.0,
+    6.0,
+    3.0
+  ],
+  "resolution": 0.2,
+  "robot_radius": 0.4,
+  "max_error": 0.15,
+  "max_speed": 0.2,
+  "duration": 180.0,
+  "timeout": 0.5,
+  "step": 0.25,
+  "horizon": 8.0,
+  "replan_period": 1.5,
+  "lead": 0.65,
+  "startup_delay": 10.0,
+  "nominal_speed": 0.15,
+  "min_replan_interval": 0.45,
+  "forecast_change": 0.18,
+  "velocity_change": 0.055,
+  "switch_improvement": 0.22,
+  "noise_std": 0.001,
+  "seed": 42,
+  "object_speed": 0.12,
+  "object_x": 2.0,
+  "object_y": -2.0,
+  "odom_topic": "/youbot/odom",
+  "cmd_topic": "/youbot/cmd_vel",
+  "frame": "youbot/odom",
+  "base_frame": "youbot/base_link",
+  "tracking_topic": "/experiment/measurement",
+  "safety_topic": "/experiment/safety_clear",
+  "output": "/home/diana/catkin_ws/experiments_UIRS/05_astar_kalman/data",
+  "number": 4,
+  "scene_config": {
+    "description": "\u0418\u0441\u0445\u043e\u0434\u043d\u043e\u0435 \u043f\u0435\u0440\u0435\u0441\u0435\u0447\u0435\u043d\u0438\u0435, \u043f\u0430\u0440\u0430\u043c\u0435\u0442\u0440\u044b \u0438\u0437 launch"
+  },
+  "static_obstacle_count": 1,
+  "dynamic_obstacle_count": 1,
+  "static_boxes": [
+    [
+      3.5,
+      0.0,
+      0.5,
+      1.2
+    ]
+  ],
+  "motion_models": [],
+  "synthetic_measurements": false,
+  "effective_prediction_method": "kalman",
+  "potential_parameters": {
+    "prediction_step": 0.2,
+    "repulsive_gain": 0.008,
+    "influence_distance": 0.75,
+    "relaxation_time": 0.8,
+    "max_object_speed": 0.8,
+    "max_object_acceleration": 1.0,
+    "object_radius": 0.3
+  },
+  "preferred_velocity_samples": 5,
+  "filter_parameters": {
+    "process_noise": 0.1,
+    "measurement_noise": 1e-06,
+    "max_measurement_gap": 1.0
+  },
+  "map_source": "predefined_known_map",
+  "ground_truth_source": "gazebo"
+}

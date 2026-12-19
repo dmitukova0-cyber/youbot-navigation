@@ -1,0 +1,35 @@
+{
+  "success": false,
+  "status": "timeout_or_interrupted",
+  "error": null,
+  "actual_length": 3.064011551800738,
+  "time_to_goal": null,
+  "wall_duration": 39.60279459800222,
+  "replans": 0,
+  "min_dynamic_distance": 0.760825762982479,
+  "min_truth_distance": null,
+  "tracking_updates": 222,
+  "waiting_time": 13.200000000000003,
+  "execute": true,
+  "audit_samples": 887,
+  "audit_max_gap": 0.16999999999999993,
+  "min_static_clearance": null,
+  "min_truth_distance_by_object": {
+    "oncoming": 0.6199394545907227
+  },
+  "static_clearance_violations": 0,
+  "dynamic_clearance_violations": {
+    "oncoming": 274
+  },
+  "gazebo_contact_samples": 3302,
+  "contact_sensor_frames": 636,
+  "replan_requests": 32,
+  "replan_failed": 31,
+  "replan_rejected": 1,
+  "initial_length": 5.282842712474623,
+  "startup_delay": 10.0,
+  "stop_count": 2,
+  "stop_seconds": 12.900000000000002,
+  "detected_tracks": 1,
+  "lost_tracks": 1
+}

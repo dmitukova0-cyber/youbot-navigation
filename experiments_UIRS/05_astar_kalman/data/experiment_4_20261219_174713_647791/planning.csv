@@ -1,0 +1,2 @@
+time,plan_id,seconds,length,prediction_used,success,reason,expanded
+0.67,1,0.00224984300439246,6.2769552621700475,False,True,initial_astar,

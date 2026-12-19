@@ -1,0 +1,5 @@
+time,track_id,tracking_status,decision,reason,distance,margin
+10.79,1,TRACKING,retained,observed,4.436558602853644,0.0
+31.6,1,PREDICTING,egress_only,departing_egress,1.0339889682801549,0.009735556926662364
+32.11,1,LOST,egress_only,departing_egress,1.056385984840156,0.4501541269177791
+57.92,1,LOST,retained,closing,3.5050035160928745,0.6

@@ -68,6 +68,11 @@ def arguments(number):
     if number == 4:
         p.add_argument('--startup-delay', type=float, default=10.)
         p.add_argument('--nominal-speed', type=float, default=.15)
+        p.add_argument('--adaptive-speed', action='store_true')
+        p.add_argument('--robot-acceleration', type=float, default=.8)
+        p.add_argument('--robot-braking', type=float, default=.8)
+        p.add_argument('--object-profiles', default='{}',
+                       help='JSON map of configured object names to motion overrides')
         p.add_argument('--min-replan-interval', type=float, default=.45)
         p.add_argument('--forecast-change', type=float, default=.18)
         p.add_argument('--velocity-change', type=float, default=.055)
@@ -93,7 +98,7 @@ def arguments(number):
         p.error('configured scenes require Gazebo experiment 4 and --scene-file')
     if a.scene_file:
         try:
-            a.scene_config = read_scene(a.scene_file, a.scene)
+            a.scene_config = read_scene(a.scene_file,a.scene,json.loads(getattr(a,"object_profiles","{}")))
         except (OSError, KeyError, TypeError, ValueError) as error:
             p.error(f'invalid scene configuration {error}')
     else:

@@ -461,5 +461,268 @@
         ]
       }
     ]
+  },
+  "head_on": {
+    "description": "Встреча на оси исходного маршрута",
+    "boxes": [],
+    "objects": [
+      {
+        "name": "oncoming",
+        "motion": {
+          "start": [
+            4.65,
+            0.1
+          ],
+          "heading_deg": 180,
+          "distance": 3.35,
+          "speed": 0.13,
+          "initial_speed": 0.0,
+          "min_speed": 0.025,
+          "max_speed": 0.22,
+          "acceleration": 0.13,
+          "deceleration": 0.16
+        }
+      }
+    ]
+  },
+  "multi_head_on": {
+    "description": "Два встречных участника на разных направлениях",
+    "boxes": [],
+    "objects": [
+      {
+        "name": "upper_oncoming",
+        "motion": {
+          "start": [
+            4.8,
+            0.68
+          ],
+          "heading_deg": 185,
+          "distance": 3.2,
+          "speed": 0.135,
+          "initial_speed": 0.0,
+          "min_speed": 0.025,
+          "max_speed": 0.22,
+          "acceleration": 0.13,
+          "deceleration": 0.16
+        }
+      },
+      {
+        "name": "lower_oncoming",
+        "motion": {
+          "start": [
+            4.55,
+            -0.77
+          ],
+          "heading_deg": 169,
+          "distance": 2.75,
+          "speed": 0.105,
+          "initial_speed": 0.0,
+          "min_speed": 0.025,
+          "max_speed": 0.22,
+          "acceleration": 0.13,
+          "deceleration": 0.16
+        }
+      }
+    ]
+  },
+  "overtaking": {
+    "description": "Медленный объект на оси исходного пути",
+    "boxes": [],
+    "objects": [
+      {
+        "name": "slow_leader",
+        "motion": {
+          "start": [
+            1.45,
+            0.1
+          ],
+          "heading_deg": 0,
+          "distance": 2.65,
+          "speed": 0.058,
+          "initial_speed": 0.0,
+          "min_speed": 0.025,
+          "max_speed": 0.13,
+          "acceleration": 0.13,
+          "deceleration": 0.16
+        }
+      }
+    ]
+  },
+  "variable_speed": {
+    "description": "Разгон, замедление, остановка и возобновление движения",
+    "boxes": [],
+    "objects": [
+      {
+        "name": "variable_runner",
+        "motion": {
+          "start": [
+            1.55,
+            0.1
+          ],
+          "heading_deg": 0,
+          "distance": 2.45,
+          "speed": 0.065,
+          "initial_speed": 0.0,
+          "min_speed": 0.025,
+          "max_speed": 0.22,
+          "acceleration": 0.13,
+          "deceleration": 0.16,
+          "events": [
+            {
+              "at": 5,
+              "speed": 0.18
+            },
+            {
+              "at": 12,
+              "speed": 0.073
+            },
+            {
+              "at": 17,
+              "stop": 4
+            },
+            {
+              "at": 23,
+              "speed": 0.14
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "mixed_traffic": {
+    "description": "Разные направления и скорости между стенами и центральным блоком",
+    "boxes": [
+      [
+        2.55,
+        0,
+        0.55,
+        0.72
+      ],
+      [
+        3.6,
+        2.1,
+        2.8,
+        0.24
+      ],
+      [
+        3.5,
+        -2.35,
+        2.4,
+        0.24
+      ]
+    ],
+    "objects": [
+      {
+        "name": "northbound_lane",
+        "motion": {
+          "start": [
+            4.75,
+            1.15
+          ],
+          "heading_deg": 180,
+          "distance": 3,
+          "speed": 0.12,
+          "initial_speed": 0.0,
+          "min_speed": 0.025,
+          "max_speed": 0.22,
+          "acceleration": 0.13,
+          "deceleration": 0.16
+        }
+      },
+      {
+        "name": "southbound_lane",
+        "motion": {
+          "start": [
+            1.55,
+            -1.68
+          ],
+          "heading_deg": 0,
+          "distance": 3.0,
+          "speed": 0.082,
+          "initial_speed": 0.0,
+          "min_speed": 0.025,
+          "max_speed": 0.22,
+          "acceleration": 0.13,
+          "deceleration": 0.16
+        }
+      },
+      {
+        "name": "cross_traffic",
+        "motion": {
+          "start": [
+            4.05,
+            -0.38
+          ],
+          "heading_deg": 90,
+          "distance": 1.38,
+          "speed": 0.11,
+          "initial_speed": 0.0,
+          "min_speed": 0.025,
+          "max_speed": 0.22,
+          "acceleration": 0.13,
+          "deceleration": 0.16
+        }
+      }
+    ]
+  },
+  "corridor_head_on": {
+    "description": "Двусторонний коридор с расширением для разъезда",
+    "boxes": [
+      [
+        1.35,
+        1.58,
+        2.25,
+        0.25
+      ],
+      [
+        1.35,
+        -1.58,
+        2.25,
+        0.25
+      ],
+      [
+        3.05,
+        1.92,
+        1.1,
+        0.25
+      ],
+      [
+        3.05,
+        -1.92,
+        1.1,
+        0.25
+      ],
+      [
+        4.53,
+        1.58,
+        1.8,
+        0.25
+      ],
+      [
+        4.53,
+        -1.58,
+        1.8,
+        0.25
+      ]
+    ],
+    "objects": [
+      {
+        "name": "corridor_oncoming",
+        "motion": {
+          "start": [
+            4.65,
+            -0.46
+          ],
+          "heading_deg": 180,
+          "distance": 3.33,
+          "speed": 0.12,
+          "initial_speed": 0.0,
+          "min_speed": 0.025,
+          "max_speed": 0.22,
+          "acceleration": 0.13,
+          "deceleration": 0.16
+        }
+      }
+    ]
   }
 }

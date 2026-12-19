@@ -1,0 +1,35 @@
+{
+  "success": false,
+  "status": "error",
+  "error": "nonplanar odometry",
+  "actual_length": 2.5632267249871785,
+  "time_to_goal": null,
+  "wall_duration": 38.86672367199935,
+  "replans": 3,
+  "min_dynamic_distance": 0.8646075988956128,
+  "min_truth_distance": 0.40509266223182416,
+  "tracking_updates": 114,
+  "waiting_time": 11.120000000000003,
+  "execute": true,
+  "audit_samples": 850,
+  "audit_max_gap": 0.0799999999999983,
+  "min_static_clearance": 1.4085996500840106,
+  "min_truth_distance_by_object": {
+    "experiment_person": 0.4107840991629776
+  },
+  "static_clearance_violations": 0,
+  "dynamic_clearance_violations": {
+    "experiment_person": 284
+  },
+  "gazebo_contact_samples": 6486,
+  "contact_sensor_frames": 1439,
+  "replan_requests": 28,
+  "replan_failed": 20,
+  "replan_rejected": 5,
+  "initial_length": 6.2769552621700475,
+  "startup_delay": 10.0,
+  "stop_count": 1,
+  "stop_seconds": 11.090000000000003,
+  "detected_tracks": 2,
+  "lost_tracks": 1
+}

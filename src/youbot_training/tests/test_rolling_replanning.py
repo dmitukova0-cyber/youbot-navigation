@@ -10,6 +10,26 @@ class RollingSearch(unittest.TestCase):
         self.grid = Grid(24,16,.2,[0]*384,(0.,-1.6),robot_radius=0.)
         self.start,self.goal = (.25,.05),(4.15,.05)
 
+    def test_budget_returns_checked_partial_and_reuses_static_graph(self):
+        from unittest.mock import patch
+        from youbot_training import planning
+        calls = 0
+
+        def budget():
+            nonlocal calls
+            calls += 1
+            return calls>=200
+
+        args = (self.grid,self.grid.cell(*self.start),self.grid.cell(*self.goal),[],0.,.25,.15,8.,.85)
+        with patch.object(planning,'_static_cost_to_goal',wraps=planning._static_cost_to_goal) as build:
+            self.assertTrue(space_time_astar(*args,allow_partial=True))
+            stats = {}
+            route = space_time_astar(*args,allow_partial=True,stats=stats,budget_expired=budget)
+            self.assertEqual(stats['reason'],'partial_budget')
+            self.assertGreater(len(route),1)
+            self.assertEqual(build.call_count,1)
+            self.assertFalse(space_time_astar(*args,allow_partial=True,cancelled=lambda:True))
+
     def test_exact_start_and_short_partial_route(self):
         route,stats = rolling_route(self.grid,self.start,self.goal,4.,.25,.15,8.,[],.85)
         self.assertEqual(stats['reason'],'partial')
@@ -45,21 +65,34 @@ class RollingSearch(unittest.TestCase):
         self.assertEqual(route.margin,.3)
         self.assertEqual(bounded_prediction(last,4.,2.5,8.,.3).at(4.),last.at(2.5))
 
-    def test_can_leave_a_rear_track_without_reacquisition_but_not_turn_back(self):
-        from youbot_training.replanning import departed_from_track
-        forecast = Trajectory([(0.,.3,0.),(3.,.1,0.),(8.,.1,0.)],margin=.3)
+    def test_lost_object_on_the_side_can_be_excluded_when_receding(self):
+        from youbot_training.replanning import track_relevance
+        forecast = Trajectory([(0.,2.2,1.8),(3.,2.2,2.1),(8.,2.2,2.1)],margin=.3)
         ego = Trajectory([(0.,2.,0.),(2.,2.3,0.),(5.,2.75,0.)])
-        self.assertTrue(departed_from_track(forecast,ego,(2.,0.),0.,1.,.85))
-        returning = Trajectory([(0.,2.,0.),(2.,2.3,0.),(5.,.65,0.)])
-        self.assertFalse(departed_from_track(forecast,returning,(2.,0.),0.,1.,.85))
-        self.assertFalse(departed_from_track(forecast,ego,(2.,0.),math.pi,1.,.85))
+        self.assertEqual(track_relevance(forecast,ego,(2.15,0.),1.,.85),'departing_clear')
+        returning = Trajectory([(0.,2.,0.),(2.,2.3,0.),(5.,2.2,2.1)])
+        self.assertEqual(track_relevance(forecast,returning,(2.15,0.),1.,.85),'route_conflict')
+
+    def test_lost_objects_are_retained_if_close_or_closing(self):
+        from youbot_training.replanning import track_relevance
+        ego = Trajectory([(0.,2.,0.),(5.,2.75,0.)])
+        close = Trajectory([(0.,2.2,.7),(5.,2.2,1.3)],margin=.3)
+        incoming = Trajectory([(0.,2.2,2.5),(5.,2.2,1.5)],margin=.3)
+        self.assertEqual(track_relevance(close,ego,(2.,0.),0.,.85),'inside_clearance')
+        self.assertEqual(track_relevance(incoming,ego,(2.,0.),0.,.85),'closing')
+
+    def test_relative_velocity_accounts_for_the_robot(self):
+        from youbot_training.replanning import track_relevance
+        ego = Trajectory([(0.,.1,0.),(8.,1.7,0.)])
+        ahead = Trajectory([(0.,1.6,0.),(8.,2.4,0.)])
+        self.assertEqual(track_relevance(ahead,ego,(.1,0.),0.,.85),'closing')
 
     def test_lost_actor_can_still_intersect_the_space_time_route(self):
         from youbot_training.replanning import bounded_prediction, departed_from_track
         last = Trajectory([(0.,1.,1.3),(2.,2.,.05),(4.,3.,-1.)])
         lost = bounded_prediction(last,1.,3.,9.,.1)
         ego = Trajectory([(1.,1.8,.05),(4.,2.25,.05)])
-        self.assertFalse(departed_from_track(lost,ego,(1.8,.05),0.,1.,.85))
+        self.assertFalse(departed_from_track(lost,ego,(1.8,.05),1.,.85))
         self.assertEqual(route_issue(self.grid,ego,(1.8,.05),1.,4.,[lost],.85,.15),
                          'predicted_conflict')
 

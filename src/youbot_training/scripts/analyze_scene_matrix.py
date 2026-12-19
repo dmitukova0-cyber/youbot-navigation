@@ -126,6 +126,9 @@ def audit_coverage(path, metadata):
     dynamic_limit = static_limit+metadata['object_radius']
     speeds = {'experiment_person':metadata['object_speed']}
     for model in metadata.get('motion_models',[]):
+        if 'max_speed' in model:
+            speeds[model['name']] = model['max_speed']
+            continue
         points = model['waypoints']
         speeds[model['name']] = max(math.hypot(b[1]-a[1],b[2]-a[2])/(b[0]-a[0])
                                     for a,b in zip(points,points[1:]))

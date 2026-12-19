@@ -1,0 +1,33 @@
+{
+  "success": false,
+  "status": "timeout_or_interrupted",
+  "error": null,
+  "actual_length": 0.002523687583863896,
+  "time_to_goal": null,
+  "wall_duration": 124.27359797600366,
+  "replans": 0,
+  "min_dynamic_distance": null,
+  "min_truth_distance": null,
+  "tracking_updates": 0,
+  "waiting_time": 119.73,
+  "execute": true,
+  "audit_samples": 2947,
+  "audit_max_gap": 0.1599999999999966,
+  "min_static_clearance": 3.05,
+  "min_truth_distance_by_object": {},
+  "static_clearance_violations": 0,
+  "dynamic_clearance_violations": {
+    "experiment_person": 0
+  },
+  "gazebo_contact_samples": 0,
+  "contact_sensor_frames": 2988,
+  "replan_requests": 0,
+  "replan_failed": 0,
+  "replan_rejected": 0,
+  "initial_length": 6.2769552621700475,
+  "startup_delay": 10.0,
+  "stop_count": 0,
+  "stop_seconds": 0.0,
+  "detected_tracks": 0,
+  "lost_tracks": 0
+}

@@ -1,0 +1,5 @@
+time,track_id,tracking_status,decision,reason,distance,margin
+11.05,1,TRACKING,retained,observed,4.615690875845668,0.0
+11.26,2,TRACKING,retained,observed,1.5103933096845947,0.0
+23.2,1,PREDICTING,retained,closing,3.036125241133835,0.035816453229328776
+23.66,1,LOST,retained,closing,2.959599944434146,0.4401302592348058

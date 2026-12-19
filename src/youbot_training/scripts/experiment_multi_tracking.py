@@ -45,16 +45,24 @@ class MultiTracking:
     def update(self, now):
         """Проверяет свежесть кадра и обновляет все ассоциированные измерения."""
         self.now = now
+        self.input_issue = None
         entry = self.entry
         if entry is not None and entry[0].header.stamp.to_sec() > now:
             # Новый скан может прийти уже после снимка одометрии.
             entry = self.accepted_frame
         if entry is None:
+            self.input_issue = 'detection_waiting_for_clock' if self.entry is not None else 'detection_missing'
             return False
         msg,received = entry
         stamp = msg.header.stamp.to_sec()
-        if (msg.header.frame_id != self.rt.a.frame or not 0 < stamp or stamp > now
-                or now-stamp > self.rt.a.timeout or time.monotonic()-received > self.rt.a.timeout):
+        if msg.header.frame_id != self.rt.a.frame:
+            self.input_issue = 'detection_frame'
+            return False
+        if not 0<stamp<=now:
+            self.input_issue = 'detection_waiting_for_clock'
+            return False
+        if now-stamp>self.rt.a.timeout or time.monotonic()-received>self.rt.a.timeout:
+            self.input_issue = 'detection_stale'
             return False
         if self.manager.stamp is None or stamp > self.manager.stamp:
             self.accepted_frame = entry
@@ -97,7 +105,7 @@ class MultiTracking:
         entry = self.cache.get(track.id)
         if entry and entry[0] == track.stamp:
             return entry[1]
-        span = max(8.,self.rt.a.horizon)+self.rt.a.lead+2.0
+        span = max(8.,self.rt.a.horizon)+max(3.,self.rt.a.lead)+1.2
         started = time.perf_counter()
         route = track.future(track.stamp,track.stamp+span,self.method,self.model,self.static,self.preference)
         self.cache[track.id] = track.stamp,route

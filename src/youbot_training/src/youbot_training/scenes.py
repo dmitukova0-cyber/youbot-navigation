@@ -6,8 +6,11 @@ import json
 import math
 import random
 
+from youbot_training.scene_speed import speed_motion
+
 SCENES = ('original', 'near_wall', 'corridor', 'multi_static', 'two_dynamic',
-          'multi_dynamic', 'complex', 'occlusion', 'replanning')
+          'multi_dynamic', 'complex', 'occlusion', 'replanning', 'head_on', 'multi_head_on',
+          'overtaking', 'variable_speed', 'mixed_traffic', 'corridor_head_on')
 OBJECT_SIDE = .4
 COLORS = ((.86, .22, .20), (.15, .66, .32), (.83, .55, .10), (.55, .36, .86))
 
@@ -76,14 +79,22 @@ class Motion:
         return line(points[i-1], points[i], t)
 
 
-def read_scene(path, scene):
+def read_scene(path, scene, overrides=None):
     """Читает и проверяет геометрию и независимые временные маршруты."""
     if scene not in SCENES:
         raise ValueError(f'unknown scene {scene}')
     with open(path, encoding='utf-8') as stream:
         config = json.load(stream)[scene]
+    if not isinstance(overrides,(dict,type(None))):
+        raise ValueError('object profiles must be a JSON object')
+    overrides = overrides or {}
     if scene == 'original':
+        if overrides:
+            raise ValueError('object profiles require a configured scene')
         return config
+    unknown = overrides.keys()-{item['name'] for item in config['objects']}
+    if unknown:
+        raise ValueError(f'unknown object names: {sorted(unknown)}')
 
     names = set()
     for box in config['boxes']:
@@ -93,10 +104,20 @@ def read_scene(path, scene):
         if item['name'] in names:
             raise ValueError(f'{scene}: duplicate model name')
         names.add(item['name'])
+        delay = item.get('delay',0.)
+        if not math.isfinite(delay) or delay<0.:
+            raise ValueError(f'{scene}: invalid delay for {item["name"]}')
+        if item['name'] in overrides:
+            override = overrides[item['name']]
+            if not isinstance(override,dict):
+                raise ValueError('per-object override must be a JSON object')
+            item['motion'] = dict(item.get('motion',{}),**override)
+        if 'motion' in item:
+            speed_motion(item['name'],item['motion'],delay)
+            continue
         points = item['waypoints']
         if (len(points) < 2 or any(len(p) != 3 or not all(map(math.isfinite,p)) for p in points)
-                or points[0][0] != 0. or any(a[0] >= b[0] for a,b in zip(points,points[1:]))
-                or not math.isfinite(item.get('delay', 0.)) or item.get('delay', 0.) < 0.):
+                or points[0][0] != 0. or any(a[0] >= b[0] for a,b in zip(points,points[1:]))):
             raise ValueError(f'{scene}: invalid waypoints for {item["name"]}')
     return config
 
@@ -104,9 +125,20 @@ def read_scene(path, scene):
 def scene_motions(config, seed):
     """Фиксирует воспроизводимое фазовое смещение в пределах 0,15 с."""
     rng = random.Random(seed)
-    return [Motion(item['name'], tuple(map(tuple, item['waypoints'])),
-                   item.get('delay', 0.)+rng.uniform(0., .15))
-            for item in config['objects']]
+    motions = []
+    for item in config['objects']:
+        delay = item.get('delay',0.)
+        jitter = rng.uniform(0.,.15)
+        if 'motion' in item and item['motion'].get('initial_speed',0.):
+            if delay:
+                raise ValueError('a delayed actor must start at zero speed')
+        else:
+            delay += jitter
+        if 'motion' in item:
+            motions.append(speed_motion(item['name'],item['motion'],delay))
+        else:
+            motions.append(Motion(item['name'],tuple(map(tuple,item['waypoints'])),delay))
+    return motions
 
 
 def disc_observed_clear(center, radius, origin, heading, angle_min, increment, ranges, range_max):

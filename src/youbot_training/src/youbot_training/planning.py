@@ -2,6 +2,8 @@ from bisect import bisect_left, bisect_right
 import heapq
 import math
 
+from youbot_training.motion_profile import MotionProfile, ProfiledPath, SAMPLE_STEP
+
 class Grid:
     def __init__(
         self,
@@ -137,11 +139,16 @@ def astar(grid,start,goal,max_expansions=200000):
 # движение препятствий
 class Trajectory:
 
-    def __init__(self,samples, *, margin=0.):
+    def __init__(self,samples, *, margin=0., departure_margin=None):
         if not math.isfinite(margin) or margin < 0:
             raise ValueError("trajectory safety margin must be finite and nonnegative")
+        if departure_margin is not None and not 0.<=departure_margin<=margin:
+            raise ValueError("invalid departure clearance")
         self.margin = margin
-        self.samples=[tuple(map(float,s)) for s in samples]
+        self.departure_margin = departure_margin
+        self.samples = samples if isinstance(samples,ProfiledPath) else [tuple(map(float,s)) for s in samples]
+        self.stops = getattr(samples,'stops',())
+        self.chord_error = max(samples.motion_limits)*SAMPLE_STEP**2/8. if self.stops else 0.
 
         if len(self.samples)<2 or not all(math.isfinite(v) for s in self.samples for v in s):
             raise ValueError("at least two finite trajectory samples required")
@@ -160,6 +167,58 @@ class Trajectory:
         i=min(max(0,bisect_right(self.samples,(t,math.inf))-1),len(self.samples)-2)
         a,b=self.samples[i:i+2]; f=max(0.,min(1.,(t-a[0])/(b[0]-a[0])))
         return a[1]+f*(b[1]-a[1]),a[2]+f*(b[2]-a[2])
+
+
+    def waiting_at(self,t):
+        i = min(max(0,bisect_right(self.samples,(t,math.inf))-1),len(self.samples)-2)
+        return self.samples[i][1:]==self.samples[i+1][1:]
+
+    def velocity_at(self,t):
+        i = min(max(0,bisect_right(self.samples,(t,math.inf))-1),len(self.samples)-2)
+        a,b = self.samples[i:i+2]
+        dt = b[0]-a[0]
+        if not self.stops:
+            return tuple((y-x)/dt for x,y in zip(a[1:],b[1:]))
+        fraction = max(0.,min(1.,(t-a[0])/dt))
+        return tuple(v+fraction*(w-v) for v,w in zip(self.samples.velocities[i],
+                                                    self.samples.velocities[i+1]))
+
+
+def motion_segment_safe(a,b,t0,t1,obstacles,radius,limits):
+    if not obstacles:
+        return True
+    profile = MotionProfile.for_duration(math.dist(a,b),t1-t0,*limits)
+    average = profile.length/profile.duration
+    before = average/profile.acceleration
+    after = profile.duration-average/profile.braking
+    departure = max(abs(profile.distance(t)-average*t) for t in (before,after))
+    if segment_safe(a,b,t0,t1,obstacles,radius+departure):
+        return True
+    points = list(profile.points(a,b))
+    return all(segment_safe(p,q,t0+x,t0+y,obstacles,radius+profile.chord_error)
+               for (x,p),(y,q) in zip(points,points[1:]))
+
+
+def _motion_edges(grid,cell,excluded):
+    for neighbour,length in grid.neighbours(cell):
+        dx,dy = neighbour[0]-cell[0],neighbour[1]-cell[1]
+        previous = cell
+        for count in range(1,5):
+            nxt = cell[0]+count*dx,cell[1]+count*dy
+            if (not grid.free(nxt) or nxt in excluded
+                    or (dx and dy and any(not grid.free(c) or c in excluded for c in
+                        ((previous[0]+dx,previous[1]),(previous[0],previous[1]+dy))))):
+                break
+            if count in (1,2,4):
+                yield nxt,length*count
+            previous = nxt
+
+
+def _edge_ticks(length,step,speeds,limits):
+    if limits:
+        return sorted({round(MotionProfile.for_edge(round(length,10),v,*limits,step).duration/step)
+                       for v in speeds})
+    return sorted({max(1,math.ceil(length/v/step-1e-9)) for v in speeds})
 
 
 #проверка столкновений
@@ -182,12 +241,18 @@ def segment_safe(a,b,t0,t1,trajectories,radius):
             dx, dy = nx-rx, ny-ry
             norm = dx*dx+dy*dy
             alpha = max(0., min(1., -(rx*dx+ry*dy)/norm)) if norm else 0.
-            if math.hypot(rx+alpha*dx, ry+alpha*dy) <= expanded_radius:
-                return False
+            closest = math.hypot(rx+alpha*dx,ry+alpha*dy)
+            if closest<=expanded_radius:
+                initial = math.hypot(rx,ry)
+                # A certified departure can leave growing uncertainty, but
+                # cannot move closer inside it or enter it from outside.
+                if (obj.departure_margin is None or initial>expanded_radius
+                        or closest<=radius+obj.departure_margin or closest<initial-1e-8):
+                    return False
             rx, ry = nx, ny
     return True
 
-def _static_cost_to_goal(grid, goal, step, speed, time_weight, cancelled, excluded=(), speeds=None):
+def _static_cost_to_goal(grid, goal, step, speed, time_weight, cancelled, excluded=(), speeds=None, motion_limits=None):
     """Точная нижняя оценка стоимости на статической решётке и данные её рёбер."""
     speeds = tuple(speeds or (speed,))
     neighbours = {}
@@ -202,21 +267,18 @@ def _static_cost_to_goal(grid, goal, step, speed, time_weight, cancelled, exclud
             return None
         positions[cell] = grid.world(cell)
         edges = []
-        for nxt, length in grid.neighbours(cell):
+        candidates = _motion_edges(grid,cell,excluded) if motion_limits else grid.neighbours(cell)
+        for nxt,length in candidates:
             if nxt in excluded:
                 continue
-            if (nxt[0] != cell[0] and nxt[1] != cell[1]
+            if not motion_limits and (nxt[0] != cell[0] and nxt[1] != cell[1]
                     and ((nxt[0],cell[1]) in excluded or (cell[0],nxt[1]) in excluded)):
                 continue
-            durations = sorted({
-                max(1, math.ceil(length/v/step-1e-9))
-                for v in speeds
-            })
+            durations = _edge_ticks(length,step,speeds,motion_limits)
             for ticks in durations:
-                weight = length + time_weight*ticks*step
-                edges.append((nxt, ticks, weight))
-
-            candidate = cost + length + time_weight*durations[0]*step
+                edges.append((nxt,ticks,length+time_weight*ticks*step))
+            lower_time = length/max(speeds) if motion_limits else durations[0]*step
+            candidate = cost + length + time_weight*lower_time
             if candidate < costs.get(nxt, math.inf):
                 costs[nxt] = candidate
                 heapq.heappush(queue, (candidate, nxt))
@@ -225,13 +287,46 @@ def _static_cost_to_goal(grid, goal, step, speed, time_weight, cancelled, exclud
     return costs, neighbours, positions
 
 
+def _cached_static(grid,goal,step,speed,time_weight,interrupt,speeds,limits):
+    key = (goal,step,speed,time_weight,speeds,limits,frozenset(grid.blocked))
+    entry = getattr(grid,'_space_time_static',None)
+    if entry is not None and entry[0]==key:
+        return entry[1]
+    result = _static_cost_to_goal(grid,goal,step,speed,time_weight,interrupt,
+                                 speeds=speeds,motion_limits=limits)
+    if result is not None:
+        grid._space_time_static = key,result
+    return result
+
+
+def _terminal_cost(grid,goal,excluded,speed,time_weight,interrupt):
+    """Distance-only graph costs for ranking partial paths around terminal occupancy."""
+    costs = {goal:0.}
+    queue = [(0.,goal)]
+    while queue:
+        if interrupt():
+            return {}
+        cost,cell = heapq.heappop(queue)
+        if cost>costs[cell]:
+            continue
+        for nxt,length in grid.neighbours(cell):
+            if (nxt in excluded or (nxt[0]!=cell[0] and nxt[1]!=cell[1]
+                    and ((nxt[0],cell[1]) in excluded or (cell[0],nxt[1]) in excluded))):
+                continue
+            candidate = cost+length*(1.+time_weight/speed)
+            if candidate<costs.get(nxt,math.inf):
+                costs[nxt] = candidate
+                heapq.heappush(queue,(candidate,nxt))
+    return costs
+
+
 def space_time_astar(
     grid, start, goal, trajectories,
     start_time, planning_time_step=.2,
     speed=.5, horizon=12., dynamic_radius=.8,
     time_weight=.1, max_expansions=200000,
     debug=False, *, stats=None, cancelled=None, allow_partial=False,
-    start_position=None, speeds=None
+    start_position=None, speeds=None, motion_limits=None, budget_expired=None
 ):
     """Планирует по статической решётке с непрерывной проверкой движения объектов."""
     step = planning_time_step
@@ -242,6 +337,9 @@ def space_time_astar(
     speeds = tuple(speeds or (speed,))
     if any(not math.isfinite(v) or v <= 0 for v in speeds):
         raise ValueError("Invalid speed options")
+
+    if motion_limits and (len(motion_limits)!=2 or not all(math.isfinite(v) and v>0 for v in motion_limits)):
+        raise ValueError("Invalid motion limits")
 
     expanded = 0
 
@@ -255,8 +353,17 @@ def space_time_astar(
                   f'limit={max_expansions} travel_time={travel}', flush=True)
         return path or []
 
-    if cancelled is not None and cancelled():
-        return result('cancelled')
+    def hard_cancel():
+        return cancelled is not None and cancelled()
+
+    def out_of_budget():
+        return budget_expired is not None and budget_expired()
+
+    def interrupt():
+        return hard_cancel() or out_of_budget()
+
+    if interrupt():
+        return result('cancelled' if hard_cancel() else 'budget_exhausted')
     if not grid.free(start) or not grid.free(goal):
         return result('blocked_static_endpoint')
 
@@ -276,23 +383,23 @@ def space_time_astar(
 
     if max_expansions <= 0:
         return result('expansion_limit')
-    static = _static_cost_to_goal(grid, goal, step, speed, time_weight, cancelled, speeds=speeds)
+    static = _cached_static(grid,goal,step,speed,time_weight,interrupt,speeds,motion_limits)
     if static is None:
-        return result('cancelled')
+        return result('cancelled' if hard_cancel() else 'budget_exhausted')
     heuristic,neighbours,positions = static
     if start not in heuristic:
         return result('static_disconnected')
     if entrance == EXACT_START:
+        # Cached map data is immutable to each request; the entrance is local.
+        heuristic,neighbours,positions = heuristic.copy(),neighbours.copy(),positions.copy()
         positions[entrance] = start_position
         edges = []
-        for nxt in [start, *(cell for cell,_ in grid.neighbours(start))]:
+        entries = _motion_edges(grid,start,()) if motion_limits else grid.neighbours(start)
+        for nxt in [start, *(cell for cell,_ in entries)]:
             if nxt not in positions or not grid_segment_free(grid,start_position,positions[nxt]):
                 continue
             length = math.dist(start_position,positions[nxt])
-            for ticks in sorted({
-                max(1, math.ceil(length/v/step-1e-9))
-                for v in speeds
-            }):
+            for ticks in _edge_ticks(length,step,speeds,motion_limits):
                 edges.append((nxt,ticks,length+time_weight*ticks*step))
         if not edges:
             return result('blocked_static_entrance')
@@ -305,10 +412,7 @@ def space_time_astar(
         excluded = {cell for cell,point in positions.items()
                     if any(math.dist(point,center) <= radius for center,radius in centers)}
         if goal not in excluded:
-            terminal = _static_cost_to_goal(grid,goal,step,speed,time_weight,cancelled,excluded,speeds=speeds)
-            if terminal is None:
-                return result('cancelled')
-            continuation = terminal[0]
+            continuation = _terminal_cost(grid,goal,excluded,max(speeds),time_weight,interrupt)
 
     initial = (*entrance, 0)
     costs = {initial: 0.}
@@ -318,8 +422,12 @@ def space_time_astar(
     partial_rank = (math.inf,math.inf,math.inf)
 
     while queue and expanded < max_expansions:
-        if cancelled is not None and expanded % 32 == 0 and cancelled():
+        if hard_cancel():
             return result('cancelled')
+        if out_of_budget():
+            if partial is not None:
+                return result('partial_budget',reconstruct(parent,partial))
+            return result('budget_exhausted')
         _, _, g, current = heapq.heappop(queue)
         if g > costs[current] + 1e-9:
             continue
@@ -340,6 +448,8 @@ def space_time_astar(
 
         expanded += 1
         for nxt, ticks, weight in neighbours[xy]:
+            if interrupt():
+                break
             nk = k+ticks
             if nk > steps:
                 continue
@@ -347,8 +457,9 @@ def space_time_astar(
             ng = g + weight
             if ng + 1e-9 >= costs.get(state, math.inf):
                 continue
-            if not segment_safe(positions[xy], positions[nxt], t0, start_time+nk*step,
-                                trajectories, dynamic_radius):
+            collision_check = motion_segment_safe if motion_limits and xy!=nxt else segment_safe
+            arguments = (positions[xy],positions[nxt],t0,start_time+nk*step,trajectories,dynamic_radius)
+            if not collision_check(*arguments,*((motion_limits,) if collision_check is motion_segment_safe else ())):
                 continue
             costs[state] = ng
             parent[state] = current

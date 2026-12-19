@@ -54,16 +54,69 @@ class Experiments(unittest.TestCase):
         from types import SimpleNamespace as NS
         from experiment_4_astar_kalman import Navigation
         nav = Navigation.__new__(Navigation)
-        nav.a,nav.radius = NS(lidar_layout='front'),.85
-        nav.tracking = NS(manager=NS(tracks={1:NS(status=lambda now:'LOST')}))
+        nav.a,nav.radius = NS(lidar_layout='front',goal=(4.2,0.)),.85
+        track = NS(status=lambda now:'LOST')
+        nav.tracking = NS(manager=NS(tracks={1:track}))
         nav.active = Trajectory([(1.,2.,0.),(4.,2.45,0.)])
         forecast = Trajectory([(1.,.4,0.),(9.,.1,0.)],margin=.3)
         nav.turn_heading = None
-        self.assertEqual(nav.route_obstacles((2.,0.),0.,1.,{1:forecast}),())
-        self.assertEqual(nav.route_turn(0.,(.15,0.)),0.)
-        self.assertEqual(nav.route_turn(0.,(0.,0.)),0.)
+        nav.obstacle_decisions = {}
+        rows = []
+        nav.rt = NS(log=NS(row=lambda name,**fields: rows.append((name,fields))))
+        self.assertEqual(nav.route_obstacles((2.,0.),1.,{1:forecast},record=True),())
+        self.assertEqual(nav.route_obstacles((2.,0.),1.,{1:forecast},record=True),())
+        self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0][1]['reason'],'departing_clear')
+        track.status = lambda now:'TRACKING'
+        self.assertEqual(nav.route_obstacles((2.,0.),1.,{1:forecast},record=True),(forecast,))
+        self.assertEqual(rows[-1][1]['reason'],'observed')
+        track.status = lambda now:'LOST'
+        self.assertEqual(nav.route_turn(0.,(.15,0.),(2.,0.),1.),0.)
+        self.assertEqual(nav.route_turn(0.,(0.,0.),(2.,0.),1.),0.)
         nav.active = Trajectory([(1.,2.,0.),(3.,.6,0.)])
-        self.assertEqual(nav.route_obstacles((2.,0.),0.,1.,{1:forecast}),(forecast,))
+        self.assertEqual(nav.route_obstacles((2.,0.),1.,{1:forecast}),(forecast,))
+
+    def test_departing_track_does_not_reblock_start_when_lost_margin_grows(self):
+        from types import SimpleNamespace as NS
+        from experiment_4_astar_kalman import Navigation
+        from youbot_training.replanning import rolling_route
+
+        nav = Navigation.__new__(Navigation)
+        nav.radius = .85
+        nav.measured_velocity = (0.,0.)
+        nav.departure_clearances = {}
+        track = NS(stamp=30.898,confirmed=True,state=(0.,0.,-.127,0.),
+                   moving=lambda:True,status=lambda now:'PREDICTING' if now<31.9 else 'LOST')
+        nav.tracking = NS(manager=NS(tracks={1:track}))
+        grid = Grid(25,5,.2,[0]*125,(0.,-.5),robot_radius=0.)
+        nav.active = Trajectory([(31.4,2.,0.),(38.2,3.02,0.)])
+        for now,distance,margin in ((31.4,1.052,.001),(31.68,1.058,.208),
+                                    (31.90,1.068,.424),(38.25,1.205,.6)):
+            center = 2.-distance
+            forecast = Trajectory([(now,center,0.),(now+8.,center-(.25 if now<32. else 0.),0.)],
+                                  margin=margin)
+            if now>=38.25:
+                nav.active = None
+            constraint = nav.departure_constraints((2.,0.),now,{1:forecast},scan_ready=True)[1]
+            self.assertAlmostEqual(constraint.departure_margin,.001)
+            self.assertEqual(constraint.margin,margin)
+            self.assertTrue(segment_safe((2.,0.),(2.15,0.),now,now+1.,[constraint],.85))
+            if margin>.2:
+                self.assertFalse(segment_safe((2.,0.),(1.86,0.),now,now+1.,[constraint],.85))
+        path,stats = rolling_route(grid,(2.,0.),(3.2,0.),38.25,.25,.15,8.,[constraint],.85)
+        self.assertTrue(path,stats)
+
+        self.assertFalse(segment_safe((2.35,0.),(2.,0.),38.25,39.25,[constraint],.85))
+        self.assertIs(nav.departure_constraints((2.,0.),38.25,{1:forecast},scan_ready=False)[1],forecast)
+        returning = Trajectory([(38.25,.795,0.),(46.25,2.4,0.)],margin=.6)
+        self.assertIs(nav.departure_constraints((2.,0.),38.25,{1:returning},scan_ready=True)[1],returning)
+        self.assertNotIn(1,nav.departure_clearances)
+        track.stamp = 38.3
+        track.status = lambda now:'TRACKING'
+        inbound = Trajectory([(38.3,1.,0.),(46.3,2.4,0.)],margin=.3)
+        latest = nav.departure_constraints((2.,0.),38.3,{1:inbound},scan_ready=True)[1]
+        self.assertIs(latest,inbound)
+        self.assertFalse(segment_safe((2.,0.),(2.,0.),38.3,46.3,[latest],.85))
 
     def test_exact_goal_must_stay_clear_after_arrival(self):
         from types import SimpleNamespace
@@ -92,6 +145,27 @@ class Experiments(unittest.TestCase):
         with patch('experiment_common.time.monotonic',return_value=12.1):
             with self.assertRaisesRegex(RuntimeError,'future timestamp'):
                 runtime.snapshot()
+
+    def test_new_scenes_have_a_safe_geometric_exit_after_the_objects_park(self):
+        from youbot_training.scenes import read_scene, scene_motions
+
+        path = Path(__file__).resolve().parents[1]/'config'/'scenes.json'
+        start,goal = (.2,0.),(5.2,0.)
+        for scene in ('head_on','multi_head_on','overtaking','variable_speed',
+                      'mixed_traffic','corridor_head_on'):
+            config = read_scene(path,scene)
+            args = argparse.Namespace(scene=scene,scene_config=config,bounds=(-1,-3,6,3),
+                                      resolution=.2,robot_radius=.4,max_error=.15)
+            grid,_ = make_grid(args)
+            motions = scene_motions(config,42)
+            parked = [motion.position(200.) for motion in motions]
+            for motion in motions:
+                self.assertGreater(min(math.dist(start,motion.position(k/5.)) for k in range(500)),.85,scene)
+            for x in range(grid.width):
+                for y in range(grid.height):
+                    if any(math.dist(grid.world((x,y)),q)<.85+grid.res/math.sqrt(2) for q in parked):
+                        grid.blocked.add((x,y))
+            self.assertTrue(astar(grid,grid.cell(*start),grid.cell(*goal)),scene)
 
     def test_future_truth_never_extrapolates(self):
         truth=[dict(time='1.0',x='0',y='0'),dict(time='1.1',x='1',y='2')]

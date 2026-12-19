@@ -45,6 +45,11 @@
   <arg name="duration" default="180"/>
   <arg name="resolution" default="0.2"/>
   <arg name="nominal_speed" default="0.15"/>
+  <arg name="adaptive_speed" default="false"/>
+  <arg name="adaptive_speed_flag" value="$(eval '--adaptive-speed' if arg('adaptive_speed') else '')"/>
+  <arg name="robot_acceleration" default="0.8"/>
+  <arg name="robot_braking" default="0.8"/>
+  <arg name="object_profiles" default="{}"/>
   <arg name="startup_delay" default="10.0"/>
   <arg name="planning_step" default="0.25"/>
   <arg name="planning_horizon" default="8.0"/>
@@ -97,6 +102,8 @@
           --object-speed $(arg object_speed)
           --object-x $(arg object_x)
           --object-y $(arg object_y)
+          --object-profiles '$(arg object_profiles)'
+          $(arg adaptive_speed_flag)
           --seed $(arg seed)
           --noise-std $(arg noise_std)"
         output="screen">
@@ -148,6 +155,8 @@
           --max-speed $(arg speed)
           --resolution $(arg resolution)
           --nominal-speed $(arg nominal_speed)
+          --robot-acceleration $(arg robot_acceleration)
+          --robot-braking $(arg robot_braking)
           --startup-delay $(arg startup_delay)
           --step $(arg planning_step)
           --horizon $(arg planning_horizon)
@@ -163,6 +172,8 @@
           --object-speed $(arg object_speed)
           --object-x $(arg object_x)
           --object-y $(arg object_y)
+          --object-profiles '$(arg object_profiles)'
+          $(arg adaptive_speed_flag)
           --seed $(arg seed)
           --noise-std $(arg noise_std)
           --frame youbot/odom
