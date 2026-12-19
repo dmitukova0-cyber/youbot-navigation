@@ -23,6 +23,15 @@ Visualization Manager:
       Enabled: true
       Color: 255; 60; 60
     - Class: rviz/Path
+      Name: Initial route
+      Topic: /experiment/initial
+      Enabled: true
+      Color: 70; 205; 255
+    - Class: rviz/MarkerArray
+      Name: Navigation state
+      Marker Topic: /experiment/navigation_marker
+      Enabled: true
+    - Class: rviz/Path
       Name: Actual
       Topic: /experiment/actual
       Enabled: true
@@ -32,6 +41,28 @@ Visualization Manager:
       Topic: /experiment/prediction
       Enabled: true
       Color: 60; 160; 255
+    - Class: rviz/LaserScan
+      Name: Front LiDAR
+      Topic: /youbot/scan_front
+      Size (m): 0.022
+      Enabled: true
+    - Class: rviz/LaserScan
+      Name: Surround LiDAR
+      Topic: /youbot/scan_surround
+      Size (m): 0.022
+      Enabled: false
+    - Class: rviz/MarkerArray
+      Name: Tracks and endpoints
+      Marker Topic: /experiment/object_tracks
+      Enabled: true
+    - Class: rviz/MarkerArray
+      Name: Kalman forecasts
+      Marker Topic: /experiment/kalman_tracks
+      Enabled: true
+    - Class: rviz/MarkerArray
+      Name: Potential-force forecasts
+      Marker Topic: /experiment/potential_tracks
+      Enabled: true
   Views:
     Current:
       Class: rviz/TopDownOrtho

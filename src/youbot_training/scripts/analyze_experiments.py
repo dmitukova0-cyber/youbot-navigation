@@ -17,22 +17,53 @@ def column(rows,key):
     return np.array([float(r[key]) if r.get(key) not in (None,'') else np.nan for r in rows])
 
 
-def truth_at(truth,t,max_gap=.2):
+def truth_at(truth,t,max_gap=.2, *, times=None):
     """Interpolate only bracketed observations; never extrapolate future ground truth."""
-    times=column(truth,'time'); i=np.searchsorted(times,t)
+    if times is None: times=column(truth,'time')
+    i=np.searchsorted(times,t)
     if i<len(times) and abs(times[i]-t)<1e-6: return float(truth[i]['x']),float(truth[i]['y'])
     if i==0 or i==len(times) or times[i]-times[i-1]>max_gap: return None
     f=(t-times[i-1])/(times[i]-times[i-1])
     return tuple(float(truth[i-1][k])*(1-f)+float(truth[i][k])*f for k in ('x','y'))
 
 
-def analyze(root):
+def prediction_errors(predictions, truth):
+    '''Сопоставляет прогноз только с истиной в момент target_time.'''
+    future = []
+    times = column(truth, 'time')
+    for row in predictions:
+        gt = truth_at(truth, float(row['target_time']), times=times)
+        if gt is not None:
+            ex, ey = float(row['x'])-gt[0], float(row['y'])-gt[1]
+            future.append(dict(time=float(row['time']), target_time=float(row['target_time']),
+                               horizon=float(row['horizon']), error_x=ex, error_y=ey,
+                               error=math_hypot(ex, ey)))
+    return future
+
+
+def prediction_metrics(predictions, errors):
+    '''Считает евклидовы RMSE и MAE. Пустые горизонты сохраняются как null.'''
+    horizons = sorted({float(row['horizon']) for row in predictions})
+    groups = {h: [] for h in horizons}
+    for row in errors:
+        groups[row['horizon']].append(row['error'])
+    return {
+        str(h): dict(count=len(values), rmse=float(np.sqrt(np.mean(np.square(values)))) if values else None,
+                     mae=float(np.mean(values)) if values else None)
+        for h, values in groups.items()
+    }
+
+
+def analyze(root, destination=None):
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
     robot=read(root,'robot'); plans=read(root,'planning'); tracking=read(root,'tracking'); truth=read(root,'truth'); predictions=read(root,'predictions'); paths=read(root,'path')
     meta=json.loads((root/'metadata.json').read_text()); summary=json.loads((root/'summary.json').read_text())
-    out=root/'plots'; out.mkdir(exist_ok=True)
+    destination = destination or root
+    destination.mkdir(parents=True, exist_ok=True)
+    out=destination/'plots'; out.mkdir(exist_ok=True)
+    timing=read(root,'prediction_timing')
     def save(name):
         plt.grid(True); plt.legend(); plt.tight_layout(); plt.savefig(out/(name+'.png')); plt.close()
     if robot:
@@ -64,7 +95,12 @@ def analyze(root):
     if plans:
         plt.figure(); plt.plot(column(plans,'time'),column(plans,'seconds'),'o-',label='planning seconds'); save('planning_time')
         plt.figure(); plt.step(column(plans,'time'),column(plans,'plan_id')-1,label='replans'); save('replans')
-    metrics=dict(summary,experiment=meta['number'],mode=meta['mode'],no_prediction=meta['no_prediction'],run=str(root),scenario=dict(start=meta['start'],goal=meta['goal'],obstacle=meta['obstacle'] if meta['number']==1 else None,seed=meta['seed'],object_speed=meta['object_speed']))
+    metrics=dict(summary,experiment=meta['number'],mode=meta['mode'],no_prediction=meta['no_prediction'],run=str(root),scenario=dict(start=meta['start'],goal=meta['goal'],obstacle=meta['obstacle'] if meta['number'] in (1,4) or meta.get('motion_scenario') in ('near_wall', 'occlusion') else None,seed=meta['seed'],object_speed=meta['object_speed']))
+    metrics['prediction_method'] = meta.get(
+        'effective_prediction_method', 'stationary' if meta['no_prediction'] else 'kalman')
+    metrics['scenario']['motion'] = meta.get('motion_scenario', 'original')
+    metrics['scenario']['measurement_source'] = meta.get('measurement_source')
+    metrics['mean_prediction_seconds'] = float(np.mean(column(timing,'seconds'))) if timing else None
     metrics['mean_planning_seconds']=float(np.mean(column(plans,'seconds'))) if plans else None
     metrics['planned_length']=float(plans[0]['length']) if plans else None
     errors=column(robot,'path_error')
@@ -81,33 +117,33 @@ def analyze(root):
         plt.figure(); plt.plot(column(tracking,'time'),column(tracking,'seconds'),label='filter update seconds'); save('filter_time')
         plt.figure(); plt.plot(column(tracking,'time'),column(tracking,'frequency'),label='measurement Hz'); save('measurement_rate')
         paired=[]; measured=[]; filtering=[]
+        truth_times = column(truth, 'time')
         for row in tracking:
-            gt=truth_at(truth,float(row['time']))
+            gt=truth_at(truth,float(row['time']),times=truth_times)
             if gt is not None:
                 ex,ey=float(row['estimated_x'])-gt[0],float(row['estimated_y'])-gt[1]
                 mx,my=float(row['measured_x'])-gt[0],float(row['measured_y'])-gt[1]
                 paired.append([ex,ey]); measured.append([mx,my])
                 filtering.append(dict(time=float(row['time']),error_x=ex,error_y=ey,measurement_error_x=mx,measurement_error_y=my))
         if filtering:
-            with (root/'filtering_errors.csv').open('w',newline='') as f:
+            with (destination/'filtering_errors.csv').open('w',newline='') as f:
                 writer=csv.DictWriter(f,fieldnames=list(filtering[0])); writer.writeheader(); writer.writerows(filtering)
             plt.figure(); plt.plot([r['time'] for r in filtering],[math_hypot(r['error_x'],r['error_y']) for r in filtering],label='filter error'); plt.ylabel('m'); save('filter_error')
         metrics['measurement_rmse_xy']=np.sqrt(np.mean(np.array(measured)**2,axis=0)).tolist() if measured else None
         metrics['filter_rmse_xy']=np.sqrt(np.mean(np.array(paired)**2,axis=0)).tolist() if paired else None
-    future=[]
-    for row in predictions:
-        gt=truth_at(truth,float(row['target_time']))
-        if gt is not None:
-            ex,ey=float(row['x'])-gt[0],float(row['y'])-gt[1]
-            future.append(dict(time=float(row['time']),target_time=float(row['target_time']),horizon=float(row['horizon']),error_x=ex,error_y=ey,error=math_hypot(ex,ey)))
-    metrics['prediction_rmse_by_horizon']={}
+    future=prediction_errors(predictions, truth)
+    by_horizon=prediction_metrics(predictions, future)
+    metrics['prediction_rmse_by_horizon']=by_horizon
+    metrics['prediction_match_count']=len(future)
+    metrics['final_prediction_error']=by_horizon[max(by_horizon,key=float)] if by_horizon else None
     if future:
-        with (root/'prediction_errors.csv').open('w',newline='') as f:
+        with (destination/'prediction_errors.csv').open('w',newline='') as f:
             w=csv.DictWriter(f,fieldnames=list(future[0])); w.writeheader(); w.writerows(future)
-        for h in sorted(set(r['horizon'] for r in future)):
-            rows=[r for r in future if r['horizon']==h]
-            metrics['prediction_rmse_by_horizon'][str(h)]=dict(rmse=float(np.sqrt(np.mean([r['error']**2 for r in rows]))),count=len(rows))
-        plt.figure(); plt.plot([float(h) for h in metrics['prediction_rmse_by_horizon']],[v['rmse'] for v in metrics['prediction_rmse_by_horizon'].values()],'o-',label='future-time RMSE'); plt.xlabel('horizon (s)'); plt.ylabel('m'); save('prediction_rmse')
+        plt.figure()
+        for key in ('rmse','mae'):
+            points=[(float(h),v[key]) for h,v in by_horizon.items() if v[key] is not None]
+            plt.plot(*zip(*points),'o-',label=key.upper())
+        plt.xlabel('horizon (s)'); plt.ylabel('m'); save('prediction_rmse')
         plt.figure()
         for h in sorted(set(r['horizon'] for r in future)):
             rows=[r for r in future if r['horizon']==h]; plt.plot([r['time'] for r in rows],[r['error'] for r in rows],label=str(h)+' s')
@@ -117,22 +153,137 @@ def analyze(root):
         plt.plot(column(rows,'x'),column(rows,'y'),label='1 s predictions'); plt.axis('equal'); save('predicted_trajectory')
     if metrics.get('filter_rmse_xy') is not None:
         plt.figure(); plt.bar(['x','y'],metrics['filter_rmse_xy'],label='filter RMSE (m)'); save('filter_rmse')
-    (root/'analysis.json').write_text(json.dumps(metrics,indent=2,allow_nan=False))
+    (destination/'analysis.json').write_text(json.dumps(metrics,indent=2,allow_nan=False))
     return metrics
 
 
 def math_hypot(x,y): return float(np.hypot(x,y))
 
 
-def main():
-    p=argparse.ArgumentParser(description=__doc__); p.add_argument('runs',nargs='+',type=Path); p.add_argument('--output',type=Path,default=Path('experiment_comparison')); a=p.parse_args()
-    metrics=[analyze(root) for root in a.runs]; a.output.mkdir(parents=True,exist_ok=True)
-    (a.output/'comparison.json').write_text(json.dumps(dict(runs=metrics,note='Different scientific tasks: descriptive metrics only. For controlled prediction comparison use experiment 3 with identical parameters and --no-prediction baseline. Missing truth is not zero error.'),indent=2,allow_nan=False))
+def replay(root, destination):
+    """Воспроизводит одну запись принятых измерений через оба режима Tracking."""
+    import shutil
+    import time
+    from types import SimpleNamespace
+    from experiment_common import Tracking
+
+    metadata = json.loads((root/'metadata.json').read_text())
+    rows = read(root, 'tracking')
+    if not rows:
+        raise ValueError(f'no tracking measurements in {root}')
+    destination.mkdir(parents=True, exist_ok=True)
+    runs = []
+    for method in ('kalman', 'potential'):
+        output = destination/method
+        output.mkdir()
+        config = dict(metadata, prediction_method=method, effective_prediction_method=method,
+                      no_prediction=False, execute=False, replay_source=str(root))
+        with (output/'metadata.json').open('w') as stream:
+            json.dump(config, stream, indent=2)
+        (output/'summary.json').write_text(json.dumps(dict(execute=False, success=None, status='replay')))
+        for name in ('truth.csv', 'map.json'):
+            if (root/name).is_file():
+                shutil.copyfile(root/name, output/name)
+        from contextlib import ExitStack
+        with ExitStack() as stack:
+            writers = {}
+            def write_row(name, **values):
+                # Сохраняет тот же набор полей, что и при записи из ROS.
+                if name not in writers:
+                    file = stack.enter_context((output/(name+'.csv')).open('w', newline=''))
+                    writers[name] = csv.DictWriter(file, fieldnames=list(values))
+                    writers[name].writeheader()
+                writers[name].writerow(values)
+
+            rt = SimpleNamespace(a=SimpleNamespace(**config), state={}, tracking_updates=0,
+                                 log=SimpleNamespace(row=write_row),
+                                 rospy=SimpleNamespace(loginfo=lambda *args: None),
+                                 publish_path=lambda *args: None)
+            tracker = Tracking(rt)
+            for row in rows:
+                stamp = float(row['time'])
+                if row.get('filter_reset') == 'True' and tracker.stamp is not None:
+                    # Повторяет сброс по реальному интервалу получения из записи.
+                    tracker = Tracking(rt)
+                header = SimpleNamespace(stamp=SimpleNamespace(to_sec=lambda:stamp), frame_id=rt.a.frame)
+                point = SimpleNamespace(x=float(row['measured_x']), y=float(row['measured_y']))
+                rt.state['measurement'] = SimpleNamespace(header=header, point=point), time.monotonic()
+                tracker.update(stamp)
+        runs.append(output)
+    return runs
+
+
+def comparison_plots(runs, metrics, output):
+    """Строит общие графики по фактическим рядам каждого запуска."""
     import matplotlib.pyplot as plt
-    for key in ['actual_length','time_to_goal','following_rmse','mean_planning_seconds','replans','min_dynamic_distance']:
-        rows=[(i,m[key]) for i,m in enumerate(metrics) if m.get(key) is not None]
+    labels = [f"{i+1} {m['prediction_method']}" for i, m in enumerate(metrics)]
+    fields = ['actual_length','time_to_goal','following_rmse','mean_planning_seconds',
+              'mean_prediction_seconds','replans','min_dynamic_distance','min_truth_distance',
+              'waiting_time']
+    for key in fields:
+        rows=[(label,m[key]) for label,m in zip(labels,metrics) if m.get(key) is not None]
         if rows:
-            plt.figure(); plt.bar([str(i+1) for i,v in rows],[v for i,v in rows]); plt.xlabel('run index (see comparison.json)'); plt.ylabel(key); plt.tight_layout(); plt.savefig(a.output/(key+'.png')); plt.close()
+            plt.figure(); plt.bar(*zip(*rows)); plt.ylabel(key); plt.tight_layout()
+            plt.savefig(output/(key+'.png')); plt.close()
+    fig, axes = plt.subplots(2, 1, sharex=True)
+    xy, ax_xy = plt.subplots()
+    error, ax_error = plt.subplots()
+    robot, ax_robot = plt.subplots()
+    for root, m, label in zip(runs, metrics, labels):
+        truth = read(root, 'truth')
+        selected = [r for r in read(root, 'predictions') if float(r['horizon']) == 1.]
+        if truth:
+            epoch = float(truth[0]['time'])
+            ax_xy.plot(column(truth,'x'), column(truth,'y'), '--', label=label+' truth')
+            for axis,key in zip(axes,('x','y')):
+                axis.plot(column(truth,'time')-epoch,column(truth,key),'--',label=label+' truth')
+                axis.set_ylabel(key+' (m)')
+        else:
+            epoch = float(selected[0]['target_time']) if selected else 0.
+        if selected:
+            ax_xy.plot(column(selected,'x'), column(selected,'y'), label=label+' 1 s')
+            for axis,key in zip(axes,('x','y')):
+                axis.plot(column(selected,'target_time')-epoch,column(selected,key),label=label+' 1 s')
+        points = [(float(h),r['rmse']) for h,r in m['prediction_rmse_by_horizon'].items() if r['rmse'] is not None]
+        if points:
+            ax_error.plot(*zip(*points),'o-',label=label)
+        positions = read(root, 'robot')
+        if positions:
+            ax_robot.plot(column(positions,'x'),column(positions,'y'),label=label)
+    axes[-1].set_xlabel('target time relative to first sample (s)')
+    ax_error.set(xlabel='horizon (s)', ylabel='RMSE (m)')
+    for axis in (ax_xy, ax_robot):
+        axis.set(xlabel='x (m)', ylabel='y (m)', aspect='equal')
+    for figure,name in [(fig,'object_coordinates'), (xy,'object_trajectories'),
+                        (error,'prediction_rmse'), (robot,'robot_trajectories')]:
+        if any(axis.lines for axis in figure.axes):
+            for axis in figure.axes:
+                axis.grid()
+                axis.legend()
+            figure.tight_layout()
+            figure.savefig(output/(name+'.png'))
+        plt.close(figure)
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('runs',nargs='*',type=Path)
+    p.add_argument('--replay',type=Path,help='accepted measurements from one run')
+    p.add_argument('--output',type=Path,default=Path('experiment_comparison_potential'))
+    a=p.parse_args()
+    if bool(a.runs) == bool(a.replay):
+        p.error('provide run directories or --replay')
+    a.output.mkdir(parents=True,exist_ok=True)
+    runs=replay(a.replay,a.output/'replay') if a.replay else a.runs
+    metrics=[analyze(root,a.output/f'run_{i+1}') for i,root in enumerate(runs)]
+    success={}
+    for m in metrics:
+        if m.get('execute') and m.get('success') is not None:
+            outcomes=success.setdefault(m['prediction_method'],[])
+            outcomes.append(m['success'])
+    rates={method: dict(count=len(values), rate=sum(values)/len(values)) for method,values in success.items()}
+    (a.output/'comparison.json').write_text(json.dumps(dict(runs=metrics,success_rate=rates),indent=2,allow_nan=False))
+    comparison_plots(runs,metrics,a.output)
     print(a.output)
 
 if __name__=='__main__': main()

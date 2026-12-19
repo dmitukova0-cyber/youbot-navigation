@@ -38,6 +38,18 @@ def experiment(rt):
             if not route:
                 raise RuntimeError('no static route')
 
+            for remaining in range(10, 0, -1):
+                rt.rospy.loginfo("START IN %d SEC", remaining)
+                deadline = time.monotonic() + 1.0
+
+                while time.monotonic() < deadline:
+                    if rt.rospy.is_shutdown():
+                        return
+                    rt.command()
+                    time.sleep(0.05)
+
+            rt.rospy.loginfo("START MOVEMENT")
+
             continue
         if math.hypot(
             x - a.goal[0],

@@ -10,7 +10,7 @@ class SpaceTimePlanner:
         self.map=self.odom=self.goal=self.prediction=None
         self.pending=False; self.lock=threading.RLock()
         self.method=rospy.get_param("~prediction_method","kalman")
-        if self.method not in ('linear','kalman'): raise ValueError('prediction_method must be linear or kalman')
+        if self.method not in ('linear','kalman','potential'): raise ValueError('prediction_method must be linear, kalman or potential')
         self.dt=float(rospy.get_param('~planning_time_step',.2))
         self.speed=float(rospy.get_param('~robot_speed',.5))
         self.radius=float(rospy.get_param('~robot_radius',.35))
@@ -26,7 +26,7 @@ class SpaceTimePlanner:
         rospy.Subscriber('/youbot/odom',Odometry,lambda m:self.store('odom',m))
         rospy.Subscriber('/move_base_simple/goal',PoseStamped,self.set_goal)
         rospy.Subscriber(rospy.get_param('~prediction_topic','/prediction/'+self.method+'/path'),Path,lambda m:self.store('prediction',m))
-        rospy.Timer(rospy.Duration(.2),self.plan)
+        rospy.Timer(rospy.Duration(.2),self.plan,reset=True)
     def store(self,key,m):
         with self.lock: setattr(self,key,m)
     def set_goal(self,m):
@@ -35,7 +35,10 @@ class SpaceTimePlanner:
         with self.lock:
             if not self.pending: return
             m,o,g,p=self.map,self.odom,self.goal,self.prediction
-        if any(v is None for v in (m,o,g,p)): return
+        if any(v is None for v in (m,o,g,p)):
+            # Новый запрос без полного набора входов приостанавливает движение.
+            self.pub.publish(Path())
+            return
         now=rospy.Time.now(); path=Path(); path.header.frame_id=m.header.frame_id
         path.header.stamp=now+rospy.Duration(self.lead)
         try:
@@ -48,6 +51,8 @@ class SpaceTimePlanner:
             if abs(roll)+abs(pitch)>1e-6: raise ValueError('map must be planar')
             grid=Grid(m.info.width,m.info.height,m.info.resolution,m.data,(m.info.origin.position.x,m.info.origin.position.y),yaw,self.radius+math.sqrt(2)*m.info.resolution/2)
             traj=Trajectory([(s.header.stamp.to_sec(),s.pose.position.x,s.pose.position.y) for s in p.poses])
+            if not traj.start <= path.header.stamp.to_sec() < traj.end:
+                raise ValueError('prediction does not cover planning departure')
             cells=space_time_astar(grid,grid.cell(o.pose.pose.position.x,o.pose.pose.position.y),grid.cell(g.pose.position.x,g.pose.position.y),[traj],path.header.stamp.to_sec(),self.dt,self.speed,self.horizon,self.radius+self.obj_radius+self.margin+grid.res/math.sqrt(2))
             if rospy.Time.now()>=path.header.stamp: raise ValueError('planning exceeded lead time; increase planning_lead_time')
             for x,y,k in cells:

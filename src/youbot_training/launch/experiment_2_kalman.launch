@@ -1,4 +1,16 @@
 <launch>
+  <arg name="prediction_method" default="kalman"/>
+  <arg name="motion_scenario" default="original"/>
+  <arg name="prediction_step" default="0.2"/>
+  <arg name="repulsive_gain" default="0.008"/>
+  <arg name="influence_distance" default="0.75"/>
+  <arg name="relaxation_time" default="0.8"/>
+  <arg name="max_object_speed" default="0.8"/>
+  <arg name="max_object_acceleration" default="1.0"/>
+  <arg name="object_radius" default="0.3"/>
+  <arg name="preferred_velocity" default="mean"/>
+  <arg name="process_noise" default="0.1"/>
+  <arg name="max_measurement_gap" default="1.0"/>
   <arg name="gui" default="true"/>
   <arg name="rviz" default="false"/>
   <arg name="no_prediction" default="false"/>
@@ -20,15 +32,15 @@
   <arg name="noise_std" default="0.05"/>
   <arg name="speed" default="0.2"/>
   <arg name="duration" default="120"/>
-  <arg name="output" default="$(env HOME)/catkin_ws/experiment_results"/>
+  <arg name="output" default="$(eval env('HOME') + '/catkin_ws/' + ('experiment_results_potential' if arg('prediction_method') == 'potential' or arg('motion_scenario') != 'original' else 'experiment_results'))"/>
 
   <include file="$(find youbot_training)/launch/experiment_gazebo.launch">
     <arg name="gui" value="$(arg gui)"/>
     <arg name="start_x" value="$(arg start_x)"/>
     <arg name="start_y" value="$(arg start_y)"/>
   </include>
-  <node pkg="youbot_training" type="experiment_scene.py" name="experiment_scene" args="--experiment 2 --mode gazebo --start $(arg start_x) $(arg start_y) --goal $(arg goal_x) $(arg goal_y) --max-speed $(arg speed) --duration $(arg duration) --output $(arg output) --obstacle $(arg obstacle_x) $(arg obstacle_y) $(arg obstacle_sx) $(arg obstacle_sy) --object-speed $(arg object_speed) --object-x $(arg object_x) --object-y $(arg object_y) --seed $(arg seed) --noise-std $(arg noise_std)" output="screen"/>
-  <node pkg="youbot_training" type="experiment_2_kalman.py" name="experiment_2" args="--mode gazebo --start $(arg start_x) $(arg start_y) --goal $(arg goal_x) $(arg goal_y) --max-speed $(arg speed) --duration $(arg duration) --output $(arg output) --obstacle $(arg obstacle_x) $(arg obstacle_y) $(arg obstacle_sx) $(arg obstacle_sy) --object-speed $(arg object_speed) --object-x $(arg object_x) --object-y $(arg object_y) --seed $(arg seed) --noise-std $(arg noise_std) $(arg execute_flag) $(arg baseline_flag)" output="screen"/>
+  <node pkg="youbot_training" type="experiment_scene.py" name="experiment_scene" args="--experiment 2 --mode gazebo --motion-scenario $(arg motion_scenario) --start $(arg start_x) $(arg start_y) --goal $(arg goal_x) $(arg goal_y) --max-speed $(arg speed) --duration $(arg duration) --output $(arg output) --obstacle $(arg obstacle_x) $(arg obstacle_y) $(arg obstacle_sx) $(arg obstacle_sy) --object-speed $(arg object_speed) --object-x $(arg object_x) --object-y $(arg object_y) --seed $(arg seed) --noise-std $(arg noise_std)" output="screen"/>
+  <node pkg="youbot_training" type="experiment_2_kalman.py" name="experiment_2" args="--mode gazebo --motion-scenario $(arg motion_scenario) --measurement-source synthetic --prediction-method $(arg prediction_method) --prediction-step $(arg prediction_step) --repulsive-gain $(arg repulsive_gain) --influence-distance $(arg influence_distance) --relaxation-time $(arg relaxation_time) --max-object-speed $(arg max_object_speed) --max-object-acceleration $(arg max_object_acceleration) --object-radius $(arg object_radius) --preferred-velocity $(arg preferred_velocity) --process-noise $(arg process_noise) --max-measurement-gap $(arg max_measurement_gap) --start $(arg start_x) $(arg start_y) --goal $(arg goal_x) $(arg goal_y) --max-speed $(arg speed) --duration $(arg duration) --output $(arg output) --obstacle $(arg obstacle_x) $(arg obstacle_y) $(arg obstacle_sx) $(arg obstacle_sy) --object-speed $(arg object_speed) --object-x $(arg object_x) --object-y $(arg object_y) --seed $(arg seed) --noise-std $(arg noise_std) $(arg execute_flag) $(arg baseline_flag)" output="screen"/>
   <node pkg="youbot_training" type="gazebo_object_tracker.py" name="experiment_truth_tracker">
     <param name="model_name" value="experiment_person"/>
     <remap from="/tracked_object/position" to="/experiment/truth"/>

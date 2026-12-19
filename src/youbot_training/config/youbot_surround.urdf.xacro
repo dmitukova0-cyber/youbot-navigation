@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<robot name="youbot" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:include filename="$(find youbot_description)/robots/youbot_base.urdf.xacro"/>
+  <xacro:hokuyo_urg04_laser name="base_laser_surround" parent="base"
+      ros_topic="scan_surround" update_rate="10"
+      min_angle="-3.141592653589793" max_angle="3.141592653589793">
+    <origin xyz="0 0 0.20" rpy="0 0 0"/>
+  </xacro:hokuyo_urg04_laser>
+</robot>

@@ -1,3 +1,4 @@
+from bisect import bisect_left, bisect_right
 import heapq
 import math
 
@@ -72,6 +73,28 @@ class Grid:
             if self.free(nxt) and (not(dx and dy) or (self.free((x+dx,y)) and self.free((x,y+dy)))):
                 yield nxt,math.hypot(dx,dy)*self.res # yield возвращает значения по одному
 
+def grid_segment_free(grid, start, end):
+    """Check the inflated grid along a continuous segment, including diagonals."""
+    previous = grid.cell(*start)
+    if not grid.free(previous):
+        return False
+    count = max(1, math.ceil(math.dist(start,end)/(grid.res*.1)))
+    for index in range(1,count+1):
+        fraction = index/count
+        cell = grid.cell(*(a+(b-a)*fraction for a,b in zip(start,end)))
+        if not grid.free(cell):
+            return False
+        if cell[0] != previous[0] and cell[1] != previous[1]:
+            if not (grid.free((cell[0],previous[1])) and grid.free((previous[0],cell[1]))):
+                return False
+        previous = cell
+    return True
+
+
+# The virtual entrance allows waiting or moving directly from the measured pose.
+EXACT_START = (-1,-1)
+
+
 # восстановление пути
 def reconstruct(parent,state):
     path=[state]
@@ -114,7 +137,10 @@ def astar(grid,start,goal,max_expansions=200000):
 # движение препятствий
 class Trajectory:
 
-    def __init__(self,samples):
+    def __init__(self,samples, *, margin=0.):
+        if not math.isfinite(margin) or margin < 0:
+            raise ValueError("trajectory safety margin must be finite and nonnegative")
+        self.margin = margin
         self.samples=[tuple(map(float,s)) for s in samples]
 
         if len(self.samples)<2 or not all(math.isfinite(v) for s in self.samples for v in s):
@@ -127,11 +153,11 @@ class Trajectory:
 
 #положение препятствия в заданное время
     def at(self,t):
-        import bisect
         if t < self.start-1e-7 or t > self.end+1e-7: 
             raise ValueError("outside prediction coverage")
 
-        i=min(max(0,bisect.bisect_right([s[0] for s in self.samples],t)-1),len(self.samples)-2)
+        # Координаты конечны, поэтому (t, inf) лежит после образца с меткой t.
+        i=min(max(0,bisect_right(self.samples,(t,math.inf))-1),len(self.samples)-2)
         a,b=self.samples[i:i+2]; f=max(0.,min(1.,(t-a[0])/(b[0]-a[0])))
         return a[1]+f*(b[1]-a[1]),a[2]+f*(b[2]-a[2])
 
@@ -141,284 +167,194 @@ def segment_safe(a,b,t0,t1,trajectories,radius):
 
     if t1 < t0: return False
     for obj in trajectories:
+        expanded_radius = radius+obj.margin
         if t0 < obj.start-1e-7 or t1 > obj.end+1e-7: 
             return False
-        cuts=[t0]+[s[0] for s in obj.samples if t0<s[0]<t1]+[t1]
-        for u,v in zip(cuts,cuts[1:]):
-
-            def relative(t):
-                f=0. if t1==t0 else (t-t0)/(t1-t0)
-                p=obj.at(t)
-                return (
-                    a[0]+f*(b[0]-a[0])-p[0],
-                    a[1]+f*(b[1]-a[1])-p[1]
-                )
-                
-            r0,r1=relative(u),relative(v)
-            dx,dy=r1[0]-r0[0],r1[1]-r0[1]
-            norm=dx*dx+dy*dy
-            alpha=0. if norm==0 else max(0.,min(1.,-(r0[0]*dx+r0[1]*dy)/norm))
-
-            if math.hypot(
-                r0[0]+alpha*dx,
-                r0[1]+alpha*dy
-            )<=radius:
+        left = bisect_right(obj.samples, (t0, math.inf))
+        right = bisect_left(obj.samples, (t1,))
+        duration = t1-t0
+        avx, avy = b[0]-a[0], b[1]-a[1]
+        ox, oy = obj.at(t0)
+        rx, ry = a[0]-ox, a[1]-oy
+        for v, ox, oy in (*obj.samples[left:right], (t1, *obj.at(t1))):
+            fraction = (v-t0)/duration if duration else 0.
+            nx, ny = a[0]+fraction*avx-ox, a[1]+fraction*avy-oy
+            dx, dy = nx-rx, ny-ry
+            norm = dx*dx+dy*dy
+            alpha = max(0., min(1., -(rx*dx+ry*dy)/norm)) if norm else 0.
+            if math.hypot(rx+alpha*dx, ry+alpha*dy) <= expanded_radius:
                 return False
+            rx, ry = nx, ny
     return True
 
-# def space_time_astar(grid,start,goal,trajectories,start_time,planning_time_step=.2,
-#                      speed=.5,horizon=12.,dynamic_radius=.8,time_weight=.1,max_expansions=200000):
+def _static_cost_to_goal(grid, goal, step, speed, time_weight, cancelled, excluded=(), speeds=None):
+    """Точная нижняя оценка стоимости на статической решётке и данные её рёбер."""
+    speeds = tuple(speeds or (speed,))
+    neighbours = {}
+    positions = {}
+    costs = {goal: 0.}
+    queue = [(0., goal)]
+    while queue:
+        cost, cell = heapq.heappop(queue)
+        if cost > costs[cell]:
+            continue
+        if cancelled is not None and len(neighbours)%32 == 0 and cancelled():
+            return None
+        positions[cell] = grid.world(cell)
+        edges = []
+        for nxt, length in grid.neighbours(cell):
+            if nxt in excluded:
+                continue
+            if (nxt[0] != cell[0] and nxt[1] != cell[1]
+                    and ((nxt[0],cell[1]) in excluded or (cell[0],nxt[1]) in excluded)):
+                continue
+            durations = sorted({
+                max(1, math.ceil(length/v/step-1e-9))
+                for v in speeds
+            })
+            for ticks in durations:
+                weight = length + time_weight*ticks*step
+                edges.append((nxt, ticks, weight))
 
-#     if not all(
-#         math.isfinite(v) and v > 0
-#         for v in (
-#             planning_time_step,
-#             speed,
-#             horizon,
-#             dynamic_radius,
-#             time_weight
-#         )
-#     ):
-#         raise ValueError(
-#             "planning parameters must be finite and positive"
-#         )
+            candidate = cost + length + time_weight*durations[0]*step
+            if candidate < costs.get(nxt, math.inf):
+                costs[nxt] = candidate
+                heapq.heappush(queue, (candidate, nxt))
+        edges.append((cell, 1, time_weight*step))
+        neighbours[cell] = edges
+    return costs, neighbours, positions
 
-#     if not trajectories or not grid.free(start) or not grid.free(goal): 
-#         return []
 
-#     end = min(
-#         start_time + horizon,
-#         min(o.end for o in trajectories)
-#     )
-
-#     steps=int(math.floor(
-#         (end-start_time)/planning_time_step+1e-8
-#     ))
-
-#     if steps < 0 or not segment_safe(
-#         grid.world(start),
-#         grid.world(start),
-#         start_time,
-#         start_time,
-#         trajectories,
-#         dynamic_radius
-#     ):
-#         return []
-
-#     initial=(*start,0)
-#     costs={initial:0.}
-#     parent={}
-
-# #эвристика
-#     def heuristic(p):
-#         d=math.hypot(
-#             p[0]-goal[0],
-#             p[1]-goal[1]
-#         )*grid.res
-#         return d+time_weight*d/speed
-
-#     queue=[(heuristic(start),0.,initial)]; expanded=0
-
-#     while queue and expanded<max_expansions:
-#         _, g, current = heapq.heappop(queue)
-
-#         if g>costs[current]+1e-9: 
-#             continue
-
-#         xy=current[:2]; 
-#         k=current[2]; 
-#         t0=start_time+k*planning_time_step
-
-#     if xy == goal and segment_safe(
-#         grid.world(xy),
-#         grid.world(xy),
-#         t0,
-#         end,
-#         trajectories,
-#         dynamic_radius
-#     ):
-#         return reconstruct(parent,current)
-
-#         expanded+=1
-
-#         for nxt,length in list(grid.neighbours(xy))+[(xy,0.)]:
-
-#             ticks = max(
-#                 1,
-#                 int(math.ceil(
-#                     length/speed/planning_time_step-1e-9
-#                 ))
-#             )
-
-#             nk = k+ticks
-
-#             if nk > steps:
-#                  continue
-
-#             t1 = start_time+nk*planning_time_step
-
-#             if not segment_safe(
-#                 grid.world(xy),
-#                 grid.world(nxt),
-#                 t0,
-#                 t1,
-#                 trajectories,
-#                 dynamic_radius
-#             ):
-#                 continue
-
-#             state = (*nxt,nk); 
-#             ng = g+length+time_weight*ticks*planning_time_step
-
-#             if ng+1e-9 <costs.get(state,float('inf')):
-#                 costs[state]=ng; parent[state]=current
-#                 heapq.heappush(queue,(ng+heuristic(nxt),ng,state))
-#     return []
 def space_time_astar(
     grid, start, goal, trajectories,
     start_time, planning_time_step=.2,
     speed=.5, horizon=12., dynamic_radius=.8,
     time_weight=.1, max_expansions=200000,
-    debug=False
+    debug=False, *, stats=None, cancelled=None, allow_partial=False,
+    start_position=None, speeds=None
 ):
+    """Планирует по статической решётке с непрерывной проверкой движения объектов."""
+    step = planning_time_step
+    if not all(math.isfinite(v) and v > 0
+               for v in (step, speed, horizon, dynamic_radius, time_weight)):
+        raise ValueError("planning parameters must be finite and positive")
 
-    if not all(
-        math.isfinite(v) and v > 0
-        for v in (
-            planning_time_step,
-            speed,
-            horizon,
-            dynamic_radius,
-            time_weight
-        )
-    ):
-        raise ValueError(
-            "planning parameters must be finite and positive"
-        )
+    speeds = tuple(speeds or (speed,))
+    if any(not math.isfinite(v) or v <= 0 for v in speeds):
+        raise ValueError("Invalid speed options")
 
-    if not trajectories or not grid.free(start) or not grid.free(goal):
-        return []
-
-    end = min(
-        start_time + horizon,
-        min(o.end for o in trajectories)
-    )
-
-    steps = int(math.floor(
-        (end - start_time) / planning_time_step + 1e-8
-    ))
-
-    if steps < 0 or not segment_safe(
-        grid.world(start),
-        grid.world(start),
-        start_time,
-        start_time,
-        trajectories,
-        dynamic_radius
-    ):
-        return []
-
-    initial = (*start, 0)
-    costs = {initial: 0.}
-    parent = {}
-
-    # Эвристическая функция
-    def heuristic(p):
-        d = math.hypot(
-            p[0] - goal[0],
-            p[1] - goal[1]
-        ) * grid.res
-
-        return d + time_weight * d / speed
-
-    queue = [(heuristic(start), 0., initial)]
     expanded = 0
 
+    def result(reason, path=None):
+        if stats is not None:
+            stats.update(reason=reason, expanded=expanded)
+        if debug:
+            status = 'SUCCESS' if path else 'FAILED'
+            travel = path[-1][2]*step if path else None
+            print(f'[STA*] {status}: reason={reason} expanded={expanded} '
+                  f'limit={max_expansions} travel_time={travel}', flush=True)
+        return path or []
+
+    if cancelled is not None and cancelled():
+        return result('cancelled')
+    if not grid.free(start) or not grid.free(goal):
+        return result('blocked_static_endpoint')
+
+    end = min(start_time+horizon, min((o.end for o in trajectories), default=math.inf))
+    steps = math.floor((end-start_time)/step+1e-8)
+    if steps < 0 or any(start_time < o.start-1e-7 for o in trajectories):
+        return result('prediction_coverage')
+    goal_position = grid.world(goal)
+    entrance = start if start_position is None else EXACT_START
+    start_position = grid.world(start) if start_position is None else tuple(start_position)
+    if not segment_safe(start_position, start_position, start_time, start_time,
+                        trajectories, dynamic_radius):
+        return result('blocked_start')
+    if not allow_partial and not segment_safe(goal_position, goal_position, end, end,
+                                              trajectories, dynamic_radius):
+        return result('blocked_goal_at_horizon')
+
+    if max_expansions <= 0:
+        return result('expansion_limit')
+    static = _static_cost_to_goal(grid, goal, step, speed, time_weight, cancelled, speeds=speeds)
+    if static is None:
+        return result('cancelled')
+    heuristic,neighbours,positions = static
+    if start not in heuristic:
+        return result('static_disconnected')
+    if entrance == EXACT_START:
+        positions[entrance] = start_position
+        edges = []
+        for nxt in [start, *(cell for cell,_ in grid.neighbours(start))]:
+            if nxt not in positions or not grid_segment_free(grid,start_position,positions[nxt]):
+                continue
+            length = math.dist(start_position,positions[nxt])
+            for ticks in sorted({
+                max(1, math.ceil(length/v/step-1e-9))
+                for v in speeds
+            }):
+                edges.append((nxt,ticks,length+time_weight*ticks*step))
+        if not edges:
+            return result('blocked_static_entrance')
+        heuristic[entrance] = min(weight+heuristic[nxt] for nxt,_,weight in edges)
+        neighbours[entrance] = edges+[(entrance,1,time_weight*step)]
+
+    continuation = {}
+    if allow_partial and trajectories:
+        centers = [(obj.at(end),dynamic_radius+obj.margin) for obj in trajectories]
+        excluded = {cell for cell,point in positions.items()
+                    if any(math.dist(point,center) <= radius for center,radius in centers)}
+        if goal not in excluded:
+            terminal = _static_cost_to_goal(grid,goal,step,speed,time_weight,cancelled,excluded,speeds=speeds)
+            if terminal is None:
+                return result('cancelled')
+            continuation = terminal[0]
+
+    initial = (*entrance, 0)
+    costs = {initial: 0.}
+    parent = {}
+    queue = [(heuristic[entrance], 0, 0., initial)]
+    partial = None
+    partial_rank = (math.inf,math.inf,math.inf)
+
     while queue and expanded < max_expansions:
-
-        _, g, current = heapq.heappop(queue)
-
+        if cancelled is not None and expanded % 32 == 0 and cancelled():
+            return result('cancelled')
+        _, _, g, current = heapq.heappop(queue)
         if g > costs[current] + 1e-9:
             continue
+        xy, k = current[:2], current[2]
+        t0 = start_time+k*step
+        if xy == goal and segment_safe(goal_position, goal_position, t0, end,
+                                       trajectories, dynamic_radius):
+            return result('success', reconstruct(parent, current))
 
-        xy = current[:2]
-        k = current[2]
-
-        t0 = start_time + k * planning_time_step
-
-        # Проверка достижения цели
-        if xy == goal and segment_safe(
-            grid.world(xy),
-            grid.world(xy),
-            t0,
-            end,
-            trajectories,
-            dynamic_radius
-        ):
-            if debug:
-                print(
-                    '[STA*] SUCCESS:',
-                    'expanded=', expanded,
-                    'travel_time=', t0-start_time,
-                    flush=True
-                )
-            return reconstruct(parent, current)
+        if allow_partial and xy != entrance and math.dist(positions[xy],start_position) > .1:
+            # Compare a complete local decision, including the cost of holding
+            # this endpoint through the verified prediction interval.
+            estimate = continuation.get(xy,heuristic[xy]+(2*dynamic_radius if continuation else 0.))
+            rank = (round(g+estimate+time_weight*(end-t0),8),estimate,-k)
+            if rank < partial_rank and segment_safe(positions[xy],positions[xy],t0,end,
+                                                   trajectories,dynamic_radius):
+                partial,partial_rank = current,rank
 
         expanded += 1
-
-        # Перебор соседних клеток и ожидание
-        for nxt, length in list(grid.neighbours(xy)) + [(xy, 0.)]:
-
-            ticks = max(
-                1,
-                int(math.ceil(
-                    length / speed / planning_time_step - 1e-9
-                ))
-            )
-
-            nk = k + ticks
-
+        for nxt, ticks, weight in neighbours[xy]:
+            nk = k+ticks
             if nk > steps:
                 continue
-
-            t1 = start_time + nk * planning_time_step
-
-            # Проверка безопасности перехода
-            if not segment_safe(
-                grid.world(xy),
-                grid.world(nxt),
-                t0,
-                t1,
-                trajectories,
-                dynamic_radius
-            ):
-                continue
-
             state = (*nxt, nk)
+            ng = g + weight
+            if ng + 1e-9 >= costs.get(state, math.inf):
+                continue
+            if not segment_safe(positions[xy], positions[nxt], t0, start_time+nk*step,
+                                trajectories, dynamic_radius):
+                continue
+            costs[state] = ng
+            parent[state] = current
+            # При равной нижней оценке сначала проверяется путь, ближе дошедший до цели.
+            heapq.heappush(queue, (ng+heuristic[nxt], -nk, ng, state))
 
-            ng = (
-                g
-                + length
-                + time_weight * ticks * planning_time_step
-            )
-
-            if ng + 1e-9 < costs.get(state, float('inf')):
-
-                costs[state] = ng
-                parent[state] = current
-
-                heapq.heappush(
-                    queue,
-                    (ng + heuristic(nxt), ng, state)
-                )
-
-    if debug:
-        print(
-            '[STA*] FAILED:',
-            'expanded=', expanded,
-            'queue=', len(queue),
-            'limit=', max_expansions,
-            'horizon=', end-start_time,
-            flush=True
-        )
-    return []
+    if partial is not None:
+        return result('partial',reconstruct(parent,partial))
+    return result('expansion_limit' if queue else 'frontier_exhausted')

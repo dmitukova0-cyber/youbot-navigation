@@ -134,3 +134,11 @@ PYTHONPATH=src/youbot_training/src python3 -m unittest discover -s src/youbot_tr
 ```
 
 Отчёт фактически выполненных проверок хранится рядом в `EXPERIMENTS_VALIDATION.md`. Физические испытания не проводились.
+
+## Метод потенциальных сил
+
+Модель, команды для экспериментов 2–4 и воспроизведение измерений описаны в [POTENTIAL_PREDICTION.md](POTENTIAL_PREDICTION.md).
+
+## Многообъектный эксперимент 4
+
+См. [конфигурации сцен, запуск и измерения](MULTIOBJECT_EXPERIMENTS.md).

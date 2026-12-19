@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import sys,time,json,math,subprocess
+import os,sys,time,json,math,subprocess
 from pathlib import Path
 from ros_harness import Harness
 method=sys.argv[1] if len(sys.argv)>1 else 'kalman'
@@ -27,11 +27,11 @@ try:
   if current['truth'] is not None:
    positions.append([m.header.stamp.to_sec(),m.point.x,m.point.y,*current['truth']])
  subs=[rospy.Subscriber('/gazebo/model_states',ModelStates,states),rospy.Subscriber('/planner/path',RosPath,lambda m:paths.update(timed=m) if m.poses else None),rospy.Subscriber('/planner/static_path',RosPath,lambda m:paths.update(static=m)),rospy.Subscriber('/planner/execution_status',String,lambda m:status.append(m.data)),rospy.Subscriber('/demo/epoch',Float64,lambda m:epochs.append(m.data)),rospy.Subscriber('/tracked_object/position',PointStamped,tracked),rospy.Subscriber('/youbot/scan_front',LaserScan,lambda m:scan_stamps.append(m.header.stamp.to_sec())),rospy.Subscriber('/youbot/joint_states',JointState,lambda m:joint_stamps.append(m.header.stamp.to_sec())),rospy.Subscriber('/youbot/odom',Odometry,lambda m:odom_stamps.append(m.header.stamp.to_sec()))]
- h.start(['roslaunch','youbot_training','space_time_planning.launch','gui:=false','rviz:=false','prediction_method:='+method,'tracking_source:='+source,'execute:='+str(execute).lower()])
+ h.start(['roslaunch','youbot_training','space_time_planning.launch','gui:=false','rviz:=false','prediction_method:='+method,'tracking_source:='+source,'execute:='+str(execute).lower(),'prediction_horizon:=22.0','planning_horizon:=16.0'])
  deadline=time.monotonic()+80
  while time.monotonic()<deadline:
   if execute and 'complete' in status: break
-  if not execute and epochs and samples and samples[-1][0]-epochs[0]>7: break
+  if not execute and paths.get('timed') and samples and samples[-1][0] >= paths['timed'].poses[-1].header.stamp.to_sec(): break
   if 'aborted' in status: break
   time.sleep(.2)
  result['status']=sorted(set(status)); result['actual_min_center_distance']=min((s[-1] for s in samples),default=None)
@@ -42,7 +42,17 @@ try:
  def coords(m): return [[p.header.stamp.to_sec(),p.pose.position.x,p.pose.position.y] for p in m.poses]
  result['timed_path']=coords(path); result['static_path']=coords(paths['static'])
  result['wait_actions']=sum(math.hypot(a[1]-b[1],a[2]-b[2])<1e-6 for a,b in zip(result['timed_path'],result['timed_path'][1:]))
- def truth(t): return 2.,min(2.3,-2.3+.4*(t-epoch))
+ # Сопоставление безопасности с реально измеренной траекторией Gazebo.
+ import bisect
+ truth_samples=sorted({s[0]:(s[3],s[4]) for s in samples}.items())
+ times=[s[0] for s in truth_samples]
+ def truth(t):
+  i=bisect.bisect_left(times,t)
+  if i==0: return truth_samples[0][1]
+  if i>=len(times): return truth_samples[-1][1]
+  a,b=truth_samples[i-1:i+1]
+  f=(t-a[0])/(b[0]-a[0])
+  return tuple(x+f*(y-x) for x,y in zip(a[1],b[1]))
  def separation(route):
   minimum=float('inf')
   for a,b in zip(route,route[1:]):
@@ -67,14 +77,14 @@ try:
   assert result['actual_min_center_distance']>.65
   assert result['static_min_predicted_separation']<.65
  else:
-  assert result['tracking_position_rmse']<.15
+  assert result['tracking_position_rmse']<.15, f"LiDAR RMSE {result['tracking_position_rmse']:.3f} m exceeds 0.15 m"
  result['passed']=True
  print(json.dumps({k:v for k,v in result.items() if k not in ['timed_path','static_path','nodes','topics']},indent=2),flush=True)
 except Exception as e:
  result['passed']=False; result['error']=repr(e)
  print('FAILED',str(e),flush=True)
 finally:
- out=Path(__file__).resolve().parents[1]/'validation'
+ out=Path(os.environ.get("YOUBOT_VALIDATION_DIR", Path(__file__).resolve().parents[1]/'validation'))
  (out/('integration_'+method+'_'+source+'.json')).write_text(json.dumps(result,indent=2))
  h.close()
 if not result.get('passed'): raise SystemExit(1)

@@ -2,19 +2,25 @@
   <arg name="gui" default="true"/>
   <arg name="start_x" default="0.2"/>
   <arg name="start_y" default="0.0"/>
+  <arg name="simulation_seed" default=""/>
+  <arg name="clock_frequency" default="0"/>
+  <arg name="robot_model" default="$(find youbot_description)/robots/youbot_base.urdf.xacro"/>
   <env name="GAZEBO_MODEL_PATH" value="$(find youbot_gazebo)/worlds:$(optenv GAZEBO_MODEL_PATH)"/>
   <include file="$(find gazebo_ros)/launch/empty_world.launch">
     <arg name="gui" value="$(arg gui)"/>
     <arg name="use_sim_time" value="true"/>
+    <arg name="use_clock_frequency" value="$(eval float(arg('clock_frequency')) > 0)"/>
+    <arg name="pub_clock_frequency" value="$(arg clock_frequency)"/>
+    <arg name="extra_gazebo_args" value="$(eval '--seed '+str(arg('simulation_seed')) if arg('simulation_seed') != '' else '')"/>
   </include>
   <group ns="youbot">
     <param name="tf_prefix" value="youbot"/>
-    <param name="robot_description" command="xacro '$(find youbot_description)/robots/youbot_base.urdf.xacro'"/>
+    <param name="robot_description" command="xacro '$(arg robot_model)'"/>
     <rosparam file="$(find youbot_control)/config/youbot_control.yaml" command="load"/>
     <include file="$(find youbot_gazebo)/launch/spawn_youbot.launch">
       <arg name="name" value="/youbot"/>
       <arg name="namespace_arg" value="/youbot"/>
-      <arg name="youbot_model" value="$(find youbot_description)/robots/youbot_base.urdf.xacro"/>
+      <arg name="youbot_model" value="$(arg robot_model)"/>
       <arg name="pos_x" value="$(arg start_x)"/>
       <arg name="pos_y" value="$(arg start_y)"/>
       <arg name="pos_z" value="0.12"/>

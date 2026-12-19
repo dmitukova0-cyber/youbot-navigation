@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Shared I/O and safety adapters; experiment loops live in separate scripts."""
 import argparse
+from bisect import bisect_left
+from collections import deque
 import csv
 import datetime
 import json
@@ -17,8 +19,16 @@ from geometry_msgs.msg import TwistStamped
 # Also supports direct python3 scripts/experiment_N.py after sourcing ROS.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 from youbot_training.planning import Grid, Trajectory
-from youbot_training.prediction import KalmanCV
+from youbot_training.prediction import (
+    KalmanCV, POTENTIAL_DEFAULTS, PotentialForcePredictor, StaticObstacles,
+    preferred_velocity,
+)
 from youbot_training.real_experiment import path_error
+from youbot_training.scenes import SCENES, read_scene, rectangles, scene_motions
+
+
+SCENARIOS = ('original', 'stationary', 'uniform', 'speed_change', 'turn', 'near_wall', 'occlusion')
+EVALUATION_HORIZONS = (0., .5, 1., 2., 3.)
 
 
 def arguments(number):
@@ -28,14 +38,25 @@ def arguments(number):
     for flag in ['zone-confirmed', 'estop-confirmed', 'driver-timeout-confirmed', 'sensor-confirmed']:
         p.add_argument('--'+flag, action='store_true')
     p.add_argument('--without-person', action='store_true')
-    p.add_argument('--no-prediction', action='store_true', help='Experiment 3 baseline: stationary current estimate')
+    p.add_argument('--no-prediction', action='store_true',
+                   help='Use a stationary estimate; overrides --prediction-method')
+    p.add_argument('--prediction-method', choices=('kalman', 'potential'), default='kalman')
+    p.add_argument('--preferred-velocity', choices=('current', 'mean'), default='mean')
+    p.add_argument('--process-noise', type=float, default=.1)
+    p.add_argument('--max-measurement-gap', type=float, default=1.)
+    p.add_argument('--motion-scenario', choices=SCENARIOS, default='original')
+    p.add_argument('--scene', choices=SCENES, default='original')
+    p.add_argument('--scene-file')
+    p.add_argument('--lidar-layout', choices=('front','surround'), default='front')
+    p.add_argument('--measurement-source', choices=('synthetic', 'lidar', 'external'))
+    for key, default in POTENTIAL_DEFAULTS.items():
+        p.add_argument('--'+key.replace('_', '-'), type=float, default=default)
     p.add_argument('--goal', nargs=2, type=float, default=[4.2, 0.])
     p.add_argument('--start', nargs=2, type=float, default=[.2, 0.])
     p.add_argument('--obstacle', nargs=4, type=float, default=[2., 0., .8, 1.6], metavar=('X','Y','SX','SY'))
     p.add_argument('--bounds', nargs=4, type=float, default=[-1., -3., 6., 3.])
     p.add_argument('--resolution', type=float, default=.2)
     p.add_argument('--robot-radius', type=float, default=.4)
-    p.add_argument('--object-radius', type=float, default=.3)
     p.add_argument('--max-error', type=float, default=.15)
     p.add_argument('--max-speed', type=float, default=.2)
     p.add_argument('--duration', type=float, default=120.)
@@ -44,6 +65,13 @@ def arguments(number):
     p.add_argument('--horizon', type=float, default=50.)
     p.add_argument('--replan-period', type=float, default=2.)
     p.add_argument('--lead', type=float, default=.7)
+    if number == 4:
+        p.add_argument('--startup-delay', type=float, default=10.)
+        p.add_argument('--nominal-speed', type=float, default=.15)
+        p.add_argument('--min-replan-interval', type=float, default=.45)
+        p.add_argument('--forecast-change', type=float, default=.18)
+        p.add_argument('--velocity-change', type=float, default=.055)
+        p.add_argument('--switch-improvement', type=float, default=.22)
     p.add_argument('--noise-std', type=float, default=.05)
     p.add_argument('--seed', type=int, default=42)
     p.add_argument('--object-speed', type=float, default=.12)
@@ -55,21 +83,40 @@ def arguments(number):
     p.add_argument('--base-frame')
     p.add_argument('--tracking-topic', default='/experiment/measurement')
     p.add_argument('--safety-topic', default='/experiment/safety_clear')
-    p.add_argument('--output', default='experiment_results')
+    p.add_argument('--output')
 
     import rospy
 
     a = p.parse_args(rospy.myargv()[1:])
     a.number = number
+    if a.scene != 'original' and (number != 4 or a.mode != 'gazebo' or not a.scene_file):
+        p.error('configured scenes require Gazebo experiment 4 and --scene-file')
+    if a.scene_file:
+        try:
+            a.scene_config = read_scene(a.scene_file, a.scene)
+        except (OSError, KeyError, TypeError, ValueError) as error:
+            p.error(f'invalid scene configuration {error}')
+    else:
+        a.scene_config = {}
     for key, value in vars(a).items():
-        if isinstance(value, float) and (not math.isfinite(value) or value <= 0) and key not in ('object_x', 'object_y'):
-            p.error(key+' must be finite and positive')
+        if not isinstance(value, float) or key in ('object_x', 'object_y'):
+            continue
+        nonnegative = key in ('process_noise', 'repulsive_gain', 'startup_delay')
+        if not math.isfinite(value) or value < 0 or (value == 0 and not nonnegative):
+            p.error(key+' must be finite and '+('nonnegative' if nonnegative else 'positive'))
+    a.measurement_source = a.measurement_source or ('synthetic' if a.mode == 'gazebo' else 'external')
+    if a.output is None:
+        a.output = ('experiment_results_potential' if a.prediction_method == 'potential'
+                    or a.motion_scenario != 'original' else 'experiment_results')
     if not all(math.isfinite(x) for x in a.start+a.goal+a.bounds+a.obstacle+[a.object_x,a.object_y]):
         p.error('nonfinite geometry')
     if a.bounds[0]>=a.bounds[2] or a.bounds[1]>=a.bounds[3] or min(a.obstacle[2:])<=0:
         p.error('invalid bounds/obstacle')
-    if number == 4 and a.mode != 'gazebo':
-        p.error('Experiment 4 is Gazebo only')
+    if number == 4:
+        if a.mode != 'gazebo':
+            p.error('Experiment 4 is Gazebo only')
+        if a.nominal_speed > a.max_speed or a.horizon <= 2*a.lead+a.step:
+            p.error('nominal speed must fit the limit and the horizon must cover plan activation')
     sim = a.mode == 'gazebo'
     a.odom_topic = a.odom_topic or ('/youbot/odom' if sim else '/youbot_base/mecanum_drive_controller/odom')
     a.cmd_topic = a.cmd_topic or ('/youbot/cmd_vel' if sim else '/youbot_base/mecanum_drive_controller/cmd_vel')
@@ -84,11 +131,46 @@ def arguments(number):
     return a
 
 
+def static_box(a):
+    '''Возвращает исходный прямоугольник сцены, включая опциональные сценарии.'''
+    if a.number in (1, 4) or getattr(a, 'motion_scenario', 'original') in ('near_wall', 'occlusion'):
+        return a.obstacle
+    return None
+
+
+def static_boxes(a):
+    """Возвращает физические блоки настроенной или исходной сцены."""
+    if getattr(a,'scene','original') != 'original':
+        return a.scene_config['boxes']
+    box = static_box(a)
+    return [box] if box is not None else []
+
+
+def physical_geometry(a):
+    """Создаёт границы для предиктора без запаса робота."""
+    boxes = rectangles(static_boxes(a))
+    return StaticObstacles([[box] for box in boxes]) if boxes else None
+
+
+def potential_parameters(a):
+    '''Собирает параметры одной модели для Runtime, Tracking и replay.'''
+    return {name: getattr(a, name, default) for name, default in POTENTIAL_DEFAULTS.items()}
+
+
+def selected_method(a):
+    '''Фиксирует приоритет стационарного режима.'''
+    return 'stationary' if getattr(a, 'no_prediction', False) else getattr(a, 'prediction_method', 'kalman')
+
+
 def make_grid(a):
     xmin,ymin,xmax,ymax = a.bounds
     w,h = int(round((xmax-xmin)/a.resolution)),int(round((ymax-ymin)/a.resolution))
-    bx,by,sx,sy = a.obstacle
-    data = [100 if a.number in (1,4) and abs(xmin+(i+.5)*a.resolution-bx)<=sx/2+a.resolution/2 and abs(ymin+(j+.5)*a.resolution-by)<=sy/2+a.resolution/2 else 0 for j in range(h) for i in range(w)]
+    boxes = static_boxes(a)
+    half = a.resolution/2
+    data = [100 if any(abs(xmin+(i+.5)*a.resolution-bx)<=sx/2+half
+                       and abs(ymin+(j+.5)*a.resolution-by)<=sy/2+half
+                       for bx,by,sx,sy in boxes) else 0
+            for j in range(h) for i in range(w)]
     return Grid(w,h,a.resolution,data,(xmin,ymin),robot_radius=a.robot_radius+a.max_error), data
 
 
@@ -97,7 +179,19 @@ class Results:
         self.root=Path(a.output)/('experiment_%d_'%a.number+datetime.datetime.now().strftime('%Y%m%d_%H%M%S_%f'))
         self.root.mkdir(parents=True)
         self.files={}
-        self.save('metadata',dict(vars(a), synthetic_measurements=a.mode=='gazebo', map_source='predefined_known_map', ground_truth_source='gazebo' if a.mode=='gazebo' else None))
+        boxes = static_boxes(a)
+        motions = scene_motions(a.scene_config, a.seed) if getattr(a, 'scene', 'original') != 'original' else []
+        self.save('metadata', dict(vars(a), static_obstacle_count=len(boxes),
+                                  dynamic_obstacle_count=len(motions) if motions else int(a.number != 1 and not a.without_person),
+                                  static_boxes=boxes, motion_models=[vars(motion) for motion in motions],
+                                  synthetic_measurements=a.measurement_source == 'synthetic',
+                                  effective_prediction_method=selected_method(a),
+                                  potential_parameters=potential_parameters(a),
+                                  preferred_velocity_samples=5,
+                                  filter_parameters=dict(process_noise=a.process_noise,
+                                                         measurement_noise=a.noise_std**2,
+                                                         max_measurement_gap=a.max_measurement_gap),
+                                  map_source='predefined_known_map', ground_truth_source='gazebo' if a.mode=='gazebo' else None))
     def save(self,name,value):
         (self.root/(name+'.json')).write_text(json.dumps(value,indent=2,allow_nan=False),encoding='utf-8')
     def row(self,name,**values):
@@ -125,7 +219,16 @@ class Runtime:
         self.subs=[rospy.Subscriber(a.odom_topic,Odometry,lambda m:store('odom',m),queue_size=1),
                    rospy.Subscriber(a.tracking_topic,PointStamped,lambda m:store('measurement',m),queue_size=100),
                    rospy.Subscriber('/experiment/truth',PointStamped,lambda m:store('truth',m),queue_size=100)]
-        self.paths={name:rospy.Publisher('/experiment/'+name,RosPath,queue_size=1,latch=True) for name in ('planned','actual','prediction')}
+        self.paths={name:rospy.Publisher('/experiment/'+name,RosPath,queue_size=1,latch=True) for name in ('planned','actual','prediction','initial')}
+        self.odom_fault_since = None
+        self.audit = None
+        self.track_display = None
+        if a.mode == 'gazebo' and a.number == 4:
+            from experiment_audit import GazeboAudit
+            from experiment_display import ExperimentDisplay
+            self.track_display = ExperimentDisplay(self)
+            self.audit = GazeboAudit(rospy,a,self.log,static_boxes(a))
+            self.subs.extend(self.audit.subs)
         self.actual=[]; self.truth_stamp=None; self.minimum_truth=None; self.tracking_updates=0
         self.request='/experiment/velocity_request'
         self.pub=rospy.Publisher(self.request,TwistStamped,queue_size=1) if a.execute else None
@@ -150,15 +253,19 @@ class Runtime:
 
             if a.mode == 'real':
                 command.append('--real-safety-confirmed')
+            elif a.number == 4:
+                command.extend(['--max-rotation-speed','0.65'])
 
             self.guard = subprocess.Popen(command)
 
-        self.log.save('map',dict(bounds=a.bounds,resolution=a.resolution,width=self.grid.width,height=self.grid.height,data=data,obstacle=a.obstacle if a.number in (1,4) else None,frame=a.frame))
+        self.log.save('map',dict(bounds=a.bounds,resolution=a.resolution,width=self.grid.width,height=self.grid.height,data=data,obstacle=static_box(a),static_boxes=static_boxes(a),frame=a.frame))
     def snapshot(self):
         r=self.rospy
         if self.guard is not None and self.guard.poll() is not None: raise RuntimeError('watchdog exited')
         if 'odom' not in self.state:
-            if time.monotonic()-self.started>10: raise RuntimeError('no odometry')
+            startup_limit = 25. if self.a.mode == 'gazebo' else 10.
+            if time.monotonic()-self.started > startup_limit:
+                raise RuntimeError('no odometry')
             time.sleep(.05); return None
         od, received = self.state['odom']
 
@@ -183,6 +290,19 @@ class Runtime:
             reason = 'ROS time timeout'
         elif wall_age > self.a.timeout:
             reason = 'wall time timeout'
+
+        if reason in ('future timestamp','ROS time timeout','wall time timeout') and self.a.mode == 'gazebo':
+            # /clock и /odom доставляются независимо. Не продвигаем симвремя по одометрии.
+            received_at = time.monotonic()
+            if self.odom_fault_since is None:
+                self.odom_fault_since = received_at
+            self.command()
+            if received_at-self.odom_fault_since <= max(2.,self.a.timeout):
+                r.logwarn_throttle(2., 'Holding zero command until odometry is usable: %s', reason)
+                time.sleep(.025)
+                return None
+        else:
+            self.odom_fault_since = None
 
         if reason is not None:
             r.logerr(
@@ -218,31 +338,40 @@ class Runtime:
     def live(self):
         return not self.rospy.is_shutdown() and time.monotonic()-self.started<self.a.duration
 
-    def command(self, vx=0., vy=0., yaw=0.):
+    def command(self, vx=0., vy=0., yaw=0., *, angular=0.):
         speed = math.hypot(vx, vy)
         scale = min(1., self.a.max_speed/speed) if speed else 1.
 
         bx = (math.cos(yaw)*vx + math.sin(yaw)*vy)*scale
         by = (-math.sin(yaw)*vx + math.cos(yaw)*vy)*scale
 
+        self.angular_request = angular if self.pub else 0.
         if self.pub:
             m=TwistStamped(); m.header.stamp=self.rospy.Time.now(); m.header.frame_id=self.a.base_frame
-            m.twist.linear.x,m.twist.linear.y=bx,by; self.pub.publish(m)
+            m.twist.linear.x,m.twist.linear.y=bx,by
+            m.twist.angular.z=angular
+            self.pub.publish(m)
         return (bx,by) if self.pub else (0.,0.)
 
     def publish_path(self,name,route):
         from nav_msgs.msg import Path as RosPath
         from geometry_msgs.msg import PoseStamped
         msg=RosPath(); msg.header.frame_id=self.a.frame; msg.header.stamp=self.rospy.Time.now()
+        if name == 'prediction' and route:
+            msg.header.stamp = self.rospy.Time.from_sec(route[0][0])
         for t,x,y in route:
             pose=PoseStamped(); pose.header.frame_id=self.a.frame; pose.header.stamp=self.rospy.Time.from_sec(max(0.,t)); pose.pose.position.x=x; pose.pose.position.y=y; pose.pose.orientation.w=1.; msg.poses.append(pose)
         self.paths[name].publish(msg)
-    def plan(self,route,seconds,prediction_used):
+    def plan(self,route,seconds,prediction_used,*,stats=None,publish=True):
         self.plans+=1
         length=sum(math.hypot(b[1]-a[1],b[2]-a[2]) for a,b in zip(route,route[1:]))
-        self.log.row('planning',time=self.rospy.Time.now().to_sec(),plan_id=self.plans,seconds=seconds,length=length,prediction_used=prediction_used,success=bool(route))
+        stats = stats or {}
+        self.log.row('planning', time=self.rospy.Time.now().to_sec(), plan_id=self.plans,
+                     seconds=seconds, length=length, prediction_used=prediction_used,
+                     success=bool(route), reason=stats.get('reason'), expanded=stats.get('expanded'))
         for t,x,y in route: self.log.row('path',plan_id=self.plans,target_time=t,x=x,y=y)
-        self.publish_path('planned',route)
+        if publish:
+            self.publish_path('planned',route)
     def record(self,s,cmd,route,dynamic=None):
         now,x,y,yaw,tw=s
         if dynamic is not None: self.minimum=dynamic if self.minimum is None else min(self.minimum,dynamic)
@@ -253,12 +382,21 @@ class Runtime:
         if truth is not None and abs(now-truth[0].header.stamp.to_sec())<.2:
             truth_distance=math.hypot(x-truth[0].point.x,y-truth[0].point.y)
             self.minimum_truth=truth_distance if self.minimum_truth is None else min(self.minimum_truth,truth_distance)
-        self.log.row('robot',time=now,elapsed=now-self.epoch,x=x,y=y,yaw=yaw,vx=tw.linear.x,vy=tw.linear.y,wz=tw.angular.z,cmd_vx=cmd[0],cmd_vy=cmd[1],distance_to_goal=math.hypot(x-self.a.goal[0],y-self.a.goal[1]),path_error=path_error(x,y,route),dynamic_distance=dynamic,truth_distance=truth_distance,plan_id=self.plans)
+        epoch = getattr(self,'execution_epoch',None) or self.epoch
+        fields = {}
+        if self.a.number == 4:
+            fields.update(cmd_wz=getattr(self,'angular_request',0.),active_plan_id=getattr(self,'active_plan_id',0))
+        self.log.row('robot',time=now,elapsed=now-epoch,x=x,y=y,yaw=yaw,vx=tw.linear.x,vy=tw.linear.y,wz=tw.angular.z,cmd_vx=cmd[0],cmd_vy=cmd[1],distance_to_goal=math.hypot(x-self.a.goal[0],y-self.a.goal[1]),path_error=path_error(x,y,route),dynamic_distance=dynamic,truth_distance=truth_distance,plan_id=self.plans,**fields)
     def finish(self,error=None):
         self.command()
         if self.guard is not None:
             time.sleep(.1); self.guard.terminate(); self.guard.wait(timeout=5)
-        self.log.save('summary',dict(success=self.status=='goal_reached',status=self.status,error=error,actual_length=self.length,time_to_goal=(self.rospy.Time.now().to_sec()-self.epoch) if self.status=='goal_reached' and self.epoch is not None else None,wall_duration=time.monotonic()-self.started,replans=max(0,self.plans-1),min_dynamic_distance=self.minimum,min_truth_distance=self.minimum_truth,tracking_updates=self.tracking_updates,waiting_time=self.waiting,execute=self.a.execute))
+        epoch = getattr(self,'execution_epoch',None) or self.epoch
+        summary=dict(success=self.status=='goal_reached',status=self.status,error=error,actual_length=self.length,time_to_goal=(getattr(self,'goal_time',self.rospy.Time.now().to_sec())-epoch) if self.status=='goal_reached' and epoch is not None else None,wall_duration=time.monotonic()-self.started,replans=max(0,self.plans-1),min_dynamic_distance=self.minimum,min_truth_distance=self.minimum_truth,tracking_updates=self.tracking_updates,waiting_time=self.waiting,execute=self.a.execute)
+        if self.audit is not None:
+            summary.update(self.audit.summary())
+        summary.update(getattr(self,'navigation_summary',{}))
+        self.log.save('summary',summary)
         self.log.close(); print(self.log.root)
 
 
@@ -269,9 +407,17 @@ class Tracking:
 
         self.rt = rt
 
-        self.filter = KalmanCV(
-            measurement_noise=rt.a.noise_std**2
-        )
+        self.q = getattr(rt.a, 'process_noise', .1)
+        self.r = rt.a.noise_std**2
+        self.max_gap = getattr(rt.a, 'max_measurement_gap', 1.)
+        self.filter = KalmanCV(self.q, self.r)
+        self.method = selected_method(rt.a)
+        self.model = PotentialForcePredictor(**potential_parameters(rt.a)) if self.method == 'potential' else None
+        self.obstacles = physical_geometry(rt.a) if self.model is not None else None
+        self.preference = getattr(rt.a, 'preferred_velocity', 'mean')
+        self.history = deque(maxlen=5)
+        self.forecast = None
+        self.forecast_times = ()
 
         self.stamp = None
         self.estimate = None
@@ -432,6 +578,10 @@ class Tracking:
         # Повторное измерение не корректирует фильтр
         if stamp == self.stamp:
 
+            if time.monotonic()-self.received > rt.a.timeout and not allow_prediction:
+                if required:
+                    raise RuntimeError('stale object measurement')
+                return False
             if allow_prediction:
                 return self.handle_missing(now)
 
@@ -449,10 +599,14 @@ class Tracking:
             else stamp - self.stamp
         )
 
-        self.estimate = self.filter.update(
-            [msg.point.x, msg.point.y],
-            dt
-        )
+        if dt is not None and (dt > self.max_gap or received-self.received > self.max_gap):
+            self.filter = KalmanCV(self.q, self.r)
+            self.history.clear()
+            dt = None
+        self.estimate = self.filter.update([msg.point.x, msg.point.y], dt)
+        if dt is not None:
+            self.history.append(self.estimate[2:])
+        self.forecast = None
 
         duration = (
             time.perf_counter() - started
@@ -495,34 +649,35 @@ class Tracking:
             vx=vx,
             vy=vy,
             seconds=duration,
-            frequency=frequency
+            frequency=frequency,
+            filter_reset=dt is None
         )
 
-        # Сохранение прогнозов
-        route = []
-
-        for h in [0., 0.5, 1., 2., 3.]:
-
-            px = x + vx * h
-            py = y + vy * h
-
-            rt.log.row(
-                'predictions',
-                time=stamp,
-                target_time=stamp + h,
-                horizon=h,
-                x=px,
-                y=py
-            )
-
-            route.append(
-                (stamp + h, px, py)
-            )
-
-        rt.publish_path(
-            'prediction',
-            route
-        )
+        # Одна траектория обеспечивает одинаковую интерполяцию в CSV, RViz и A*.
+        started = time.perf_counter()
+        planning_span = (rt.a.horizon + rt.a.lead + 2. + max(rt.a.timeout, self.max_prediction_time) + .05
+                         if getattr(rt.a, 'number', 2) in (3, 4) else 3.)
+        self.build_forecast(stamp+max(3., planning_span))
+        rt.log.row('prediction_timing', time=stamp, seconds=time.perf_counter()-started,
+                   prediction_method=self.method, coverage_seconds=self.forecast.end-stamp,
+                   samples=len(self.forecast.samples))
+        horizons = (*EVALUATION_HORIZONS,5.,8.) if getattr(rt.a,'number',2) == 4 else EVALUATION_HORIZONS
+        for h in horizons:
+            target = stamp+h
+            if target > self.forecast.end:
+                continue
+            px, py = self.forecast.at(target)
+            rt.log.row('predictions', time=stamp, target_time=target, horizon=h,
+                       x=px, y=py, prediction_method=self.method)
+        rt.publish_path('prediction', self.trajectory(stamp+3.).samples)
+        display = getattr(rt,'track_display',None)
+        if display is not None and display.subscribed():
+            alternate = self.model or PotentialForcePredictor(**potential_parameters(rt.a))
+            obstacles = self.obstacles if self.model else physical_geometry(rt.a)
+            desired = preferred_velocity((vx,vy),self.history,self.preference)
+            routes = {'kalman': [(stamp,x,y),(stamp+4.,x+4.*vx,y+4.*vy)],
+                      'potential': alternate.predict(self.estimate,stamp,4.,obstacles,desired)}
+            display.publish(stamp,[(1,self.estimate,(msg.point.x,msg.point.y),self.status,routes)])
 
         return True
 
@@ -530,26 +685,32 @@ class Tracking:
     # ПРОГНОЗ ТРАЕКТОРИИ ПРЕПЯТСТВИЯ
     # =====================================
 
+    def build_forecast(self, end):
+        """Кэш для одной принятой оценки и неизменной геометрии сцены."""
+        x, y, vx, vy = map(float, self.estimate)
+        dt = end-self.stamp
+        if self.model is not None:
+            desired = preferred_velocity((vx, vy), self.history, self.preference)
+            samples = self.model.predict((x, y, vx, vy), self.stamp, dt, self.obstacles, desired)
+        else:
+            if self.method == 'stationary':
+                vx = vy = 0.
+            samples = [(self.stamp, x, y), (end, x+vx*dt, y+vy*dt)]
+        self.forecast = Trajectory(samples)
+        self.forecast_times = tuple(sample[0] for sample in samples)
+
     def trajectory(self, end):
-
-        x, y, vx, vy = map(
-            float,
-            self.estimate
-        )
-
-        if self.rt.a.no_prediction:
-            vx = vy = 0.
-
-        dt = end - self.stamp
-
-        return Trajectory([
-            (self.stamp, x, y),
-            (
-                end,
-                x + vx * dt,
-                y + vy * dt
-            )
-        ])
+        """Возвращает реально рассчитанный прогноз до запрошенного момента."""
+        if self.stamp is None or not self.stamp < end:
+            raise ValueError('prediction end must follow the estimate')
+        if self.forecast is None:
+            self.build_forecast(end)
+        if end > self.forecast.end:
+            raise ValueError('requested end exceeds prediction coverage')
+        if end == self.forecast.end:
+            return self.forecast
+        i = bisect_left(self.forecast_times, end)
+        return Trajectory(self.forecast.samples[:i]+[(end, *self.forecast.at(end))])
 
     # =====================================
     # ДОПОЛНИТЕЛЬНЫЙ ЗАЩИТНЫЙ РАДИУС

@@ -40,6 +40,11 @@ Visualization Manager:
       Color: 0; 210; 255
       Enabled: true
     - Class: rviz/Path
+      Name: Potential prediction
+      Topic: /prediction/potential/path
+      Color: 215; 100; 245
+      Enabled: false
+    - Class: rviz/Path
       Name: Static A star
       Topic: /planner/static_path
       Color: 255; 50; 50

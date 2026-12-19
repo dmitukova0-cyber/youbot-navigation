@@ -1,4 +1,22 @@
 <launch>
+  <arg name="scene" default="replanning"/>
+  <arg name="lidar_layout" default="front"/>
+  <arg name="scene_file" default="$(find youbot_training)/config/scenes.json"/>
+  <arg name="map_bounds" default="-1.0 -3.0 6.0 3.0"/>
+  <arg name="lidar_bounds" default="[-1.0, -3.0, 6.0, 3.0]"/>
+  <arg name="prediction_method" default="kalman"/>
+  <arg name="motion_scenario" default="original"/>
+  <arg name="prediction_step" default="0.2"/>
+  <arg name="repulsive_gain" default="0.008"/>
+  <arg name="influence_distance" default="0.75"/>
+  <arg name="relaxation_time" default="0.8"/>
+  <arg name="max_object_speed" default="0.8"/>
+  <arg name="max_object_acceleration" default="1.0"/>
+  <arg name="object_radius" default="0.3"/>
+  <arg name="preferred_velocity" default="mean"/>
+  <arg name="process_noise" default="0.1"/>
+  <arg name="max_measurement_gap" default="1.0"/>
+  <arg name="tracking_roi" default=""/>
   <arg name="gui" default="true"/>
   <arg name="rviz" default="false"/>
   <arg name="no_prediction" default="false"/>
@@ -9,13 +27,13 @@
 
   <arg name="start_x" default="0.2"/>
   <arg name="start_y" default="0.0"/>
-  <arg name="goal_x" default="5.2"/>
+  <arg name="goal_x" default="$(eval 4.2 if arg('scene') == 'replanning' else 5.2)"/>
   <arg name="goal_y" default="0.0"/>
 
-  <arg name="obstacle_x" default="3.5"/>
+  <arg name="obstacle_x" default="$(eval 3.5 if arg('scene') == 'original' else 2.0)"/>
   <arg name="obstacle_y" default="0.0"/>
-  <arg name="obstacle_sx" default="0.5"/>
-  <arg name="obstacle_sy" default="1.2"/>
+  <arg name="obstacle_sx" default="$(eval 0.5 if arg('scene') == 'original' else 0.8)"/>
+  <arg name="obstacle_sy" default="$(eval 1.2 if arg('scene') == 'original' else 1.6)"/>
 
   <arg name="object_speed" default="0.12"/>
   <arg name="object_x" default="2.0"/>
@@ -23,15 +41,36 @@
 
   <arg name="seed" default="42"/>
   <arg name="noise_std" default="0.001"/>
-  <arg name="speed" default="0.2"/>
+  <arg name="speed" default="0.3"/>
   <arg name="duration" default="180"/>
+  <arg name="resolution" default="0.2"/>
+  <arg name="nominal_speed" default="0.15"/>
+  <arg name="startup_delay" default="10.0"/>
+  <arg name="planning_step" default="0.25"/>
+  <arg name="planning_horizon" default="8.0"/>
+  <arg name="planning_lead" default="0.65"/>
+  <arg name="replan_period" default="1.5"/>
+  <arg name="min_replan_interval" default="0.45"/>
+  <arg name="forecast_change" default="0.18"/>
+  <arg name="velocity_change" default="0.055"/>
+  <arg name="switch_improvement" default="0.22"/>
 
-  <arg name="output" default="$(env HOME)/catkin_ws/experiment_results_lidar"/>
+  <arg name="output" default="$(eval env('HOME') + '/catkin_ws/experiments_UIRS/' + ('07_astar_potential' if arg('prediction_method') == 'potential' else '05_astar_kalman') + '/data')"/>
 
-  <include file="$(find youbot_training)/launch/experiment_gazebo.launch">
+  <include if="$(eval arg('lidar_layout') == 'front')" file="$(find youbot_training)/launch/experiment_gazebo.launch">
     <arg name="gui" value="$(arg gui)"/>
     <arg name="start_x" value="$(arg start_x)"/>
     <arg name="start_y" value="$(arg start_y)"/>
+    <arg name="simulation_seed" value="$(arg seed)"/>
+    <arg name="clock_frequency" value="100"/>
+  </include>
+  <include if="$(eval arg('lidar_layout') == 'surround')" file="$(find youbot_training)/launch/experiment_gazebo.launch">
+    <arg name="gui" value="$(arg gui)"/>
+    <arg name="start_x" value="$(arg start_x)"/>
+    <arg name="start_y" value="$(arg start_y)"/>
+    <arg name="simulation_seed" value="$(arg seed)"/>
+    <arg name="clock_frequency" value="100"/>
+    <arg name="robot_model" value="$(find youbot_training)/config/youbot_surround.urdf.xacro"/>
   </include>
 
   <node pkg="youbot_training"
@@ -40,12 +79,18 @@
         args="
           --experiment 4
           --mode gazebo
+          --scene $(arg scene)
+          --lidar-layout $(arg lidar_layout)
+          --scene-file $(arg scene_file)
+          --bounds $(arg map_bounds)
+          --motion-scenario $(arg motion_scenario)
           --start $(arg start_x) $(arg start_y)
           --goal $(arg goal_x) $(arg goal_y)
           --max-speed $(arg speed)
-          --step 0.5
-          --horizon 80.0
-          --lead 6.0
+          --resolution $(arg resolution)
+          --step $(arg planning_step)
+          --horizon $(arg planning_horizon)
+          --lead $(arg planning_lead)
           --duration $(arg duration)
           --output $(arg output)
           --obstacle $(arg obstacle_x) $(arg obstacle_y) $(arg obstacle_sx) $(arg obstacle_sy)
@@ -60,21 +105,13 @@
 
   </node>
 
-  <node pkg="youbot_training"
-        type="lidar_object_tracker.py"
-        name="lidar_object_tracker"
-        output="screen">
-
-    <param name="fixed_frame" value="youbot/odom"/>
-    <param name="object_size" value="0.4"/>
-    <param name="min_points" value="5"/>
-    <param name="edge_margin_deg" value="2.0"/>
-
-    <rosparam param="roi">[1.5, 2.5, -2.3, 2.3]</rosparam>
-
-    <remap from="/tracked_object/position"
-           to="/experiment/measurement"/>
-
+  <node pkg="youbot_training" type="lidar_multi_tracker.py" name="lidar_multi_tracker" output="screen">
+    <param name="scene" value="$(arg scene)"/>
+    <param name="scene_file" value="$(arg scene_file)"/>
+    <param name="lidar_layout" value="$(arg lidar_layout)"/>
+    <param name="tracking_roi" value="$(arg tracking_roi)"/>
+    <rosparam param="original_box" subst_value="true">[$(arg obstacle_x), $(arg obstacle_y), $(arg obstacle_sx), $(arg obstacle_sy)]</rosparam>
+    <rosparam param="bounds" subst_value="true">$(arg lidar_bounds)</rosparam>
   </node>
 
   <node pkg="youbot_training" type="lidar_clearance.py"
@@ -89,12 +126,37 @@
         name="experiment_4"
         args="
           --mode gazebo
+          --scene $(arg scene)
+          --lidar-layout $(arg lidar_layout)
+          --scene-file $(arg scene_file)
+          --bounds $(arg map_bounds)
+          --motion-scenario $(arg motion_scenario)
+          --measurement-source lidar
+          --prediction-method $(arg prediction_method)
+          --prediction-step $(arg prediction_step)
+          --repulsive-gain $(arg repulsive_gain)
+          --influence-distance $(arg influence_distance)
+          --relaxation-time $(arg relaxation_time)
+          --max-object-speed $(arg max_object_speed)
+          --max-object-acceleration $(arg max_object_acceleration)
+          --object-radius $(arg object_radius)
+          --preferred-velocity $(arg preferred_velocity)
+          --process-noise $(arg process_noise)
+          --max-measurement-gap $(arg max_measurement_gap)
           --start $(arg start_x) $(arg start_y)
           --goal $(arg goal_x) $(arg goal_y)
           --max-speed $(arg speed)
-          --step 0.25
-          --horizon 65.0
-          --lead 2.0
+          --resolution $(arg resolution)
+          --nominal-speed $(arg nominal_speed)
+          --startup-delay $(arg startup_delay)
+          --step $(arg planning_step)
+          --horizon $(arg planning_horizon)
+          --lead $(arg planning_lead)
+          --replan-period $(arg replan_period)
+          --min-replan-interval $(arg min_replan_interval)
+          --forecast-change $(arg forecast_change)
+          --velocity-change $(arg velocity_change)
+          --switch-improvement $(arg switch_improvement)
           --duration $(arg duration)
           --output $(arg output)
           --obstacle $(arg obstacle_x) $(arg obstacle_y) $(arg obstacle_sx) $(arg obstacle_sy)
@@ -109,18 +171,8 @@
           $(arg baseline_flag)"
         output="screen"/>
 
-  <node pkg="youbot_training"
-        type="gazebo_object_tracker.py"
-        name="experiment_truth_tracker">
-
-    <param name="model_name" value="experiment_person"/>
-    <param name="fixed_frame" value="youbot/odom"/>
-    <param name="publish_rate" value="20"/>
-
-    <remap from="/tracked_object/position"
-           to="/experiment/truth"/>
-
-  </node>
+  <node pkg="topic_tools" type="throttle" name="experiment_state_throttle"
+        args="messages /gazebo/model_states 30 /experiment/audit_model_states"/>
 
   <node if="$(arg rviz)"
         pkg="rviz"

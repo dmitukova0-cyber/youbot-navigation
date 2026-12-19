@@ -169,6 +169,8 @@ catkin_install_python(PROGRAMS
   scripts/experiment_2_kalman.py
   scripts/experiment_3_astar_kalman.py
   scripts/experiment_3.1_astar_kalman.py
+  scripts/experiment_4_astar_kalman.py
+  scripts/lidar_clearance.py
   scripts/experiment_common.py
   scripts/experiment_scene.py
   scripts/experiment_watchdog.py
@@ -183,10 +185,13 @@ catkin_install_python(PROGRAMS
   scripts/lidar_points.py
   scripts/crossing_demo.py
   scripts/lidar_object_tracker.py
+  scripts/lidar_multi_tracker.py
+  scripts/analyze_scene_matrix.py
   scripts/timed_path_follower.py
   scripts/space_time_astar.py
   scripts/astar_planner.py
   scripts/kalman_predictor.py
+  scripts/potential_predictor.py
   scripts/linear_predictor.py
   scripts/moving_test_object.py
   scripts/spawn_obstacles.py
@@ -234,4 +239,6 @@ catkin_install_python(PROGRAMS
 ## Add folders to be run by python nosetests
 # catkin_add_nosetests(test)
 
+install(FILES scripts/experiment_multi_tracking.py scripts/experiment_audit.py scripts/experiment_display.py
+        DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION})
 install(DIRECTORY launch config DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION})

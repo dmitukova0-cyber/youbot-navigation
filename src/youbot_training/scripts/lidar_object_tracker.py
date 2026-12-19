@@ -8,6 +8,7 @@ import tf2_geometry_msgs
 
 from geometry_msgs.msg import PointStamped
 from sensor_msgs.msg import LaserScan
+from youbot_training.tracks import fit_box_center
 
 
 class LidarTracker:
@@ -137,7 +138,7 @@ class LidarTracker:
 
             # Сохраняем координаты и угол луча
 
-            cluster.append((p.x, p.y, angle))
+            cluster.append((p.x, p.y, angle, i))
             prev = (p.x, p.y)
 
         if cluster:
@@ -161,7 +162,7 @@ class LidarTracker:
 
         c = max(clusters, key=len)
 
-        xs, ys, angles = zip(*c)
+        xs, ys, angles, indices = zip(*c)
 
         # Проверка размеров кластера
 
@@ -194,30 +195,15 @@ class LidarTracker:
 
         sensor = transform.transform.translation
 
-        def center(values, origin):
-
-            lo = min(values)
-            hi = max(values)
-
-            mid = (lo + hi) / 2
-
-            correction = max(
-                0.0, self.size - (hi - lo)
-            ) / 2
-
-            return mid + math.copysign(
-                correction, mid - origin
-            )
-
-        # Публикация достоверного измерения
+        first, last = indices[0],indices[-1]
+        before = first>0 and m.ranges[first-1] < m.ranges[first]-.07
+        after = last+1<len(m.ranges) and m.ranges[last+1] < m.ranges[last]-.07
 
         out = PointStamped()
-
         out.header.stamp = m.header.stamp
         out.header.frame_id = self.frame
-
-        out.point.x = center(xs, sensor.x)
-        out.point.y = center(ys, sensor.y)
+        out.point.x,out.point.y = fit_box_center(list(zip(xs,ys)),(sensor.x,sensor.y),
+                                                self.size,before,after)
 
         self.pub.publish(out)
 

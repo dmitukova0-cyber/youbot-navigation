@@ -13,10 +13,14 @@ def main():
         p.add_argument('--'+key,required=True)
     p.add_argument('--timeout',type=float,required=True)
     p.add_argument('--max-speed',type=float,required=True)
+    p.add_argument('--max-rotation-speed',type=float,default=0.)
     p.add_argument('--margin',type=float,required=True)
     p.add_argument('--bounds',nargs=4,type=float,required=True)
     a=p.parse_args()
     if a.mode not in ('real','gazebo') or not all(math.isfinite(v) and v>0 for v in [a.timeout,a.max_speed,a.margin]): p.error('invalid safety limits')
+    if (not math.isfinite(a.max_rotation_speed) or not 0. <= a.max_rotation_speed <= .65
+            or (a.mode=='real' and a.max_rotation_speed)):
+        p.error('rotation is limited to Gazebo scanning')
     if a.cmd_topic==a.request_topic: p.error('command/request topics must differ')
     if a.mode=='real' and (not a.real_safety_confirmed or a.max_speed>.08): p.error('real safety confirmation and speed <= 0.08 required')
     import rospy
@@ -80,6 +84,8 @@ def main():
                 if ok:
                     speed=math.hypot(c.linear.x,c.linear.y); scale=min(1.,a.max_speed/speed) if speed else 1.
                     out.linear.x=c.linear.x*scale; out.linear.y=c.linear.y*scale
+                    if speed <= 1e-8:
+                        out.angular.z=max(-a.max_rotation_speed,min(a.max_rotation_speed,c.angular.z))
             pub.publish(out)
             if fault: rospy.logerr_throttle(2.,'Watchdog latched: conflicting/missing command publishers or ROS master unavailable')
             time.sleep(.025)

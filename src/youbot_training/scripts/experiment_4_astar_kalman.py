@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Experiment 3: Kalman + space-time A* with asynchronous replanning."""
+"""Execute a rolling Space-Time A* route using timestamped LiDAR tracks."""
 
 import sys
 from pathlib import Path
@@ -10,24 +10,72 @@ import math
 import time
 
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+import json
+from threading import Event
 
-from geometry_msgs.msg import PointStamped
+from nav_msgs.msg import OccupancyGrid
 from sensor_msgs.msg import LaserScan
+from std_msgs.msg import Bool, String
 import tf2_ros
-from experiment_common import run_main, Tracking
+from experiment_common import run_main, selected_method, static_boxes
+from experiment_multi_tracking import MultiTracking
+from youbot_training.scenes import ray_box, rectangles
 from youbot_training.planning import (
-    astar,
+    astar, grid_segment_free,
     space_time_astar,
     Trajectory,
     segment_safe
 )
 
 
-# =========================================
-# РАСЧЁТ НОВОГО МАРШРУТА
-# =========================================
+from youbot_training.real_experiment import path_error
+from youbot_training.replanning import (
+    departed_from_track, handoff_anchor, path_length, remaining_cost, require_cost_improvement,
+    rolling_route, route_issue, safe_scan_turn, timed_velocity,
+)
 
-def calculate_route(grid, a, start, t0, obstacle, radius):
+map_segment_free = grid_segment_free
+
+def calculate_initial_route(grid, a, start, t0):
+    started = time.perf_counter()
+
+    cells = astar(
+        grid,
+        grid.cell(*start),
+        grid.cell(*a.goal)
+    )
+
+    if not cells:
+        return [], time.perf_counter() - started
+
+    points = [grid.world(cell) for cell in cells]
+    if len(points)>1 and map_segment_free(grid,start,points[1]):
+        points.pop(0)
+    points.append(tuple(a.goal))
+    route = [(t0, *start)]
+    speed = a.nominal_speed
+
+    for point in points:
+        previous = route[-1]
+        distance = math.hypot(
+            point[0] - previous[1],
+            point[1] - previous[2]
+        )
+
+        if distance < 1e-6:
+            continue
+
+        if not map_segment_free(grid, previous[1:], point):
+            return [], time.perf_counter() - started
+
+        t0 += max(a.step, distance / speed)
+        route.append((t0, *point))
+
+    return route, time.perf_counter() - started
+
+
+def calculate_route(grid, a, start, t0, obstacles, radius, cancelled=None):
 
     started = time.perf_counter()
 
@@ -42,25 +90,28 @@ def calculate_route(grid, a, start, t0, obstacle, radius):
         'lead=', a.lead,
         'speed=', speed,
         'radius=', radius,
-        'prediction_start=', obstacle.start,
-        'prediction_end=', obstacle.end,
-        'object_now=', obstacle.at(t0),
-        'object_after_1s=', obstacle.at(t0+1.0),
+        'prediction_start=', max((o.start for o in obstacles),default=t0),
+        'prediction_end=', min((o.end for o in obstacles),default=t0+a.horizon),
+        'object_now=', [o.at(t0) for o in obstacles],
+        'object_after_1s=', [o.at(t0+1.0) for o in obstacles],
         flush=True
     )
 
+    stats = {}
     cells = space_time_astar(
         grid,
         grid.cell(*start),
         grid.cell(*a.goal),
-        [obstacle],
+        obstacles,
         t0,
         a.step,
         speed,
         a.horizon,
         radius,
         max_expansions=50000,
-        debug=True
+        debug=True,
+        stats=stats,
+        cancelled=cancelled
     )
 
     print('[PLAN RAW] states=', len(cells), flush=True)
@@ -85,14 +136,9 @@ def calculate_route(grid, a, start, t0, obstacle, radius):
             ) / speed
         )
 
-        if segment_safe(
-            end[1:],
-            a.goal,
-            end[0],
-            arrival,
-            [obstacle],
-            radius
-        ):
+        hold_until = min(t0+a.horizon,min((obj.end for obj in obstacles),default=math.inf))
+        if (arrival <= hold_until and segment_safe(end[1:],a.goal,end[0],arrival,obstacles,radius)
+                and segment_safe(a.goal,a.goal,arrival,hold_until,obstacles,radius)):
             route.append((arrival, *a.goal))
             print('[PLAN END] exact goal accepted', flush=True)
 
@@ -100,132 +146,19 @@ def calculate_route(grid, a, start, t0, obstacle, radius):
             print(
                 '[PLAN END] exact goal rejected',
                 'arrival=', arrival,
-                'prediction_end=', obstacle.end,
+                'prediction_end=', min((o.end for o in obstacles),default=t0+a.horizon),
                 flush=True
             )
             route = []
+            stats['reason'] = 'exact_goal_blocked'
 
-    return route, time.perf_counter() - started
-
-
-# =========================================
-# ПРОВЕРКА ОСТАВШЕЙСЯ ТРАЕКТОРИИ
-# =========================================
-
-def route_safe(route, position, now, obstacle, radius):
-
-    if len(route) < 2:
-        return False
-
-    scheduled = Trajectory(route)
-
-    if now >= scheduled.end:
-        return False
-
-    previous_time = now
-    previous_position = position
-
-    for t, x, y in route:
-
-        if t <= now:
-            continue
-
-        if not segment_safe(
-            previous_position,
-            (x, y),
-            previous_time,
-            t,
-            [obstacle],
-            radius
-        ):
-            return False
-
-        previous_time = t
-        previous_position = (x, y)
-
-    return True
+    return route, time.perf_counter() - started, stats
 
 
-# =========================================
-# ОСНОВНОЙ ЭКСПЕРИМЕНТ
-# =========================================
-
-def clearance_valid(rt, now, entry):
+def known_map_clear(rt, now, entry, buffer, s, vx, vy, boxes, horizon):
+    # None означает ожидание данных. False означает измеренную блокировку.
     if rt.a.mode != 'gazebo' or entry is None:
-        return False
-    msg, received = entry
-    stamp = msg.header.stamp.to_sec()
-    return (stamp > 0 and -0.02 <= now - stamp <= 0.3
-            and 0 <= time.monotonic() - received <= 0.3
-            and msg.header.frame_id == 'youbot/base_laser_front_link'
-            and msg.point.x == 1.0
-            and abs(msg.point.y - 0.8) < 1e-6
-            and abs(msg.point.z - 0.55) < 1e-6)
-
-
-def map_segment_free(grid, start, end):
-    # Sample the inflated known map, including diagonal corner checks.
-    length = math.hypot(end[0]-start[0], end[1]-start[1])
-    n = max(1, math.ceil(length / (grid.res * 0.1)))
-    previous = grid.cell(*start)
-    if not grid.free(previous):
-        return False
-    for i in range(1, n+1):
-        f = i/n
-        cell = grid.cell(start[0]+f*(end[0]-start[0]),
-                         start[1]+f*(end[1]-start[1]))
-        if not grid.free(cell):
-            return False
-        if cell[0] != previous[0] and cell[1] != previous[1]:
-            if not (grid.free((cell[0], previous[1])) and
-                    grid.free((previous[0], cell[1]))):
-                return False
-        previous = cell
-    return True
-
-
-def slow_velocity(rt, s):
-    now, x, y, yaw, tw = s
-    dx, dy = rt.a.goal[0]-x, rt.a.goal[1]-y
-    forward = dx*math.cos(yaw)+dy*math.sin(yaw)
-    speed = min(0.08, rt.a.max_speed, max(0., forward))
-    vx, vy = speed*math.cos(yaw), speed*math.sin(yaw)
-    if not map_segment_free(rt.grid, (x,y), (x+vx*0.5,y+vy*0.5)):
-        return 0., 0.
-    return vx, vy
-
-
-def free_velocity(rt, s):
-    # Gazebo-only navigation on the known static map.
-    now, x, y, yaw, tw = s
-    position = (x,y)
-    goal = tuple(rt.a.goal)
-    if map_segment_free(rt.grid, position, goal):
-        target = goal
-    else:
-        cells = astar(rt.grid, rt.grid.cell(*position), rt.grid.cell(*goal))
-        if not cells:
-            return 0., 0.
-        points = [rt.grid.world(cell) for cell in cells] + [goal]
-        target = None
-        for point in reversed(points):
-            if math.hypot(point[0]-x,point[1]-y) > 0.02 and map_segment_free(rt.grid, position, point):
-                target = point
-                break
-        if target is None:
-            return 0., 0.
-    dx, dy = target[0]-x, target[1]-y
-    distance = math.hypot(dx,dy)
-    if distance <= 1e-9:
-        return 0., 0.
-    speed = min(rt.a.max_speed, distance)
-    return speed*dx/distance, speed*dy/distance
-
-
-def known_map_clear(rt, now, entry, buffer, s, vx, vy):
-    # Проверка только для контролируемой симуляции.
-    if rt.a.mode != 'gazebo' or entry is None:
-        return False
+        return None
 
     m, received = entry
     stamp = m.header.stamp.to_sec()
@@ -234,7 +167,7 @@ def known_map_clear(rt, now, entry, buffer, s, vx, vy):
         stamp > 0
         and -0.05 <= now - stamp <= 0.3
         and 0 <= time.monotonic() - received <= 0.3
-        and m.header.frame_id == 'youbot/base_laser_front_link'
+        and m.header.frame_id == 'youbot/base_laser_'+rt.a.lidar_layout+'_link'
         and len(m.ranges) > 0
         and math.isfinite(m.angle_increment)
         and m.angle_increment > 0
@@ -243,7 +176,7 @@ def known_map_clear(rt, now, entry, buffer, s, vx, vy):
         and math.isfinite(m.range_max)
         and 0 <= m.range_min < m.range_max
     ):
-        return False
+        return None
 
     try:
         tf = buffer.lookup_transform(
@@ -257,7 +190,7 @@ def known_map_clear(rt, now, entry, buffer, s, vx, vy):
         tf2_ros.ConnectivityException,
         tf2_ros.ExtrapolationException
     ):
-        return False
+        return None
 
     q = tf.rotation
     yaw = math.atan2(
@@ -266,15 +199,10 @@ def known_map_clear(rt, now, entry, buffer, s, vx, vy):
     )
 
     ox, oy = tf.translation.x, tf.translation.y
-    bx, by, sx, sy = rt.a.obstacle
-
-    xmin, xmax = bx-sx/2, bx+sx/2
-    ymin, ymax = by-sy/2, by+sy/2
 
     _, x, y, _, _ = s
 
-    # Проверяем ближайшие 0.5 секунды движения.
-    ex, ey = x + vx*0.5, y + vy*0.5
+    ex, ey = x + vx*horizon, y + vy*horizon
 
     if not map_segment_free(rt.grid, (x, y), (ex, ey)):
         return False
@@ -288,33 +216,14 @@ def known_map_clear(rt, now, entry, buffer, s, vx, vy):
             continue
 
         if not math.isfinite(r) or not m.range_min <= r <= m.range_max:
-            return False
+            return None
 
         angle = yaw + m.angle_min + i*m.angle_increment
         ux, uy = math.cos(angle), math.sin(angle)
         px, py = ox+r*ux, oy+r*uy
 
-        # Расчёт ожидаемого пересечения луча
-        # с известным статическим препятствием.
-        near, far = 0.0, math.inf
-
-        for origin, direction, lo, hi in (
-            (ox, ux, xmin, xmax),
-            (oy, uy, ymin, ymax)
-        ):
-            if abs(direction) < 1e-9:
-                if not lo <= origin <= hi:
-                    near, far = math.inf, -math.inf
-                    break
-            else:
-                t1 = (lo-origin)/direction
-                t2 = (hi-origin)/direction
-                near = max(near, min(t1, t2))
-                far = min(far, max(t1, t2))
-
-        # Исключаем только отражение, совпадающее
-        # с ожидаемой поверхностью известного объекта.
-        if near <= far and abs(r-near) <= 0.03:
+        # Отбрасываем только ожидаемое отражение от физической поверхности.
+        if any(abs(r-ray_box((ox,oy),(ux,uy),box)) <= .03 for box in boxes):
             continue
 
         # Проверяем неизвестные отражения
@@ -335,456 +244,456 @@ def known_map_clear(rt, now, entry, buffer, s, vx, vy):
     return True
 
 
-def experiment(rt):
+@dataclass
+class Search:
+    number: int
+    requested: float
+    start: float
+    anchor: tuple
+    trigger: str
+    changes: dict
+    forecast_stamp: float
+    stop: Event
+    future: object
+    candidate: object = None
+    stats: dict = None
+    seconds: float = 0.
+    omitted_rear_track: bool = False
 
-    a = rt.a
-    tracking = Tracking(rt)
-    clearance = [None]
-    scan = [None]
-    buffer = tf2_ros.Buffer()
-    listener = tf2_ros.TransformListener(buffer)
 
-    def store_scan(msg):
-        scan[0] = (msg, time.monotonic())
+class Navigation:
+    """Owns the active schedule and exchanges immutable forecasts with one worker."""
 
-    rt.subs.append(rt.rospy.Subscriber(
-        '/youbot/scan_front', LaserScan,
-        store_scan, queue_size=1))
-    def store_clearance(msg):
-        clearance[0] = (msg, time.monotonic())
-    if a.mode == 'gazebo':
-        rt.subs.append(rt.rospy.Subscriber(
-            '/experiment/lidar_clearance', PointStamped,
-            store_clearance, queue_size=1))
-    clear_since = None
-    nav_status = None
-    discard_task = False
-    def set_navigation(status, now):
-        nonlocal nav_status
-        if nav_status != status:
-            rt.rospy.loginfo('Navigation: %s -> %s', nav_status, status)
-            nav_status = status
-        rt.log.row('navigation', time=now, status=status,
-                   tracking_status=tracking.status)
+    def __init__(self,rt):
+        self.rt,self.a = rt,rt.a
+        self.tracking = MultiTracking(rt)
+        self.buffer = tf2_ros.Buffer()
+        self.listener = tf2_ros.TransformListener(self.buffer)
+        self.scan = self.map = None
+        self.boxes = rectangles(static_boxes(self.a))
+        self.radius = self.a.robot_radius+self.a.object_radius+self.a.max_error
+        self.motion_pub = rt.rospy.Publisher('/experiment/start_motion',Bool,queue_size=1,latch=True)
+        self.status_pub = rt.rospy.Publisher('/experiment/navigation_state',String,queue_size=1,latch=True)
+        rt.subs.extend([
+            rt.rospy.Subscriber('/map',OccupancyGrid,self.receive_map,queue_size=1),
+            rt.rospy.Subscriber('/youbot/scan_'+self.a.lidar_layout,LaserScan,self.receive_scan,queue_size=1),
+        ])
+        self.worker = ThreadPoolExecutor(max_workers=1)
+        self.search = None
+        self.retry_with_all_tracks = False
+        self.initial = self.active = None
+        self.release_at = self.started = None
+        self.actor_started = False
+        self.number = self.accepted = self.failed = self.rejected = 0
+        self.last_request = -math.inf
+        self.last_forecasts,self.last_velocities,self.last_measurements = {},{},{}
+        self.status = None
+        self.stop_since = None
+        self.stop_count = 0
+        self.stop_seconds = 0.
+        self.traversal_limit = .65
+        self.previous_velocity = (0.,0.)
+        self.previous_stamp = None
+        self.turn_heading = None
+        self.current_yaw = 0.
+        self.diagnostics = {}
 
-    route = []
-    pending_route = []
+    def receive_map(self,message):
+        self.map = message
 
-    next_plan = -math.inf
+    def receive_scan(self,message):
+        self.scan = message,time.monotonic()
 
-    planning_task = None
+    def map_ready(self):
+        message = self.map
+        if message is None or message.header.stamp.to_sec()<=0:
+            return False
+        info = message.info
+        return (message.header.frame_id == self.a.frame
+                and (info.width,info.height) == (self.rt.grid.width,self.rt.grid.height)
+                and abs(info.resolution-self.rt.grid.res)<1e-6
+                and math.dist((info.origin.position.x,info.origin.position.y),self.rt.grid.origin)<1e-6)
 
-    executor = ThreadPoolExecutor(max_workers=1)
+    def report(self,state,s,velocity=(0.,0.),distance=None,angular=0.):
+        now = s[0]
+        if state != self.status:
+            self.status = state
+            self.rt.rospy.loginfo('Navigation: %s (%s, %d replans)',state,selected_method(self.a),self.accepted)
+        self.status_pub.publish(String(f'{state} | {selected_method(self.a)} | replans {self.accepted}'))
+        self.rt.track_display.navigation(now,s[1:3],self.status,self.accepted,selected_method(self.a))
+        command = self.rt.command(*velocity,s[3],angular=angular)
+        self.rt.record(s,command,self.active.samples if self.active else [],distance)
+        self.rt.log.row('navigation',time=now,status=state,tracking_status=self.tracking.status,
+                        active_plan_id=getattr(self.rt,'active_plan_id',0),
+                        global_issue=self.diagnostics.get('global_issue'),
+                        near_issue=self.diagnostics.get('near_issue'),
+                        motion_safe=self.diagnostics.get('motion_safe'),
+                        hold_safe=self.diagnostics.get('hold_safe'),
+                        clear=self.diagnostics.get('clear'),
+                        obstacle_count=self.diagnostics.get('obstacle_count'),
+                        route_obstacle_count=self.diagnostics.get('route_obstacle_count'),
+                        stop_reason=self.diagnostics.get('stop_reason',state))
+        self.previous_velocity,self.previous_stamp = velocity,now
+        if self.started is not None:
+            if math.hypot(*command) < .01:
+                if self.stop_since is None:
+                    self.stop_since = now
+            elif self.stop_since is not None:
+                self.finish_stop(now)
 
-    base_radius = (
-        a.robot_radius
-        + a.object_radius
-        + a.max_error
-    )
+    def finish_stop(self,now):
+        if self.stop_since is not None:
+            seconds = now-self.stop_since
+            if seconds>=.3:
+                self.stop_count += 1
+                self.stop_seconds += seconds
+                self.rt.log.row('stops',start=self.stop_since,end=now,seconds=seconds)
+            self.stop_since = None
 
-    try:
+    def forecast_change(self,now,predictions):
+        measured = {key:track for key,track in self.tracking.manager.tracks.items()
+                    if key in predictions and track.status(now)=='TRACKING'
+                    and track.stamp>self.last_measurements.get(key,0.)}
+        new = measured.keys()-self.last_forecasts.keys()
+        changed = set(new)
+        maximum = velocity_delta = 0.
+        for key in measured.keys() & self.last_forecasts.keys():
+            old,updated = self.last_forecasts[key],predictions[key]
+            t = now+1.5
+            if max(old.start,updated.start)<=t<=min(old.end,updated.end):
+                shift = math.dist(old.at(t),updated.at(t))
+                maximum = max(maximum,shift)
+                if shift>=self.a.forecast_change:
+                    changed.add(key)
+            dv = math.dist(self.last_velocities[key],measured[key].state[2:])
+            velocity_delta = max(velocity_delta,dv)
+            if dv>=self.a.velocity_change:
+                changed.add(key)
+        return dict(ids=sorted(changed),position_change=maximum,velocity_change=velocity_delta,
+                    new_object=bool(new))
 
-        while rt.live():
+    def request(self,now,position,trigger,forecasts,route_obstacles,change,continues):
+        start = now+self.a.lead
+        anchor = handoff_anchor(self.active,position,start,continues)
+        self.number += 1
+        self.last_request = now
+        self.last_forecasts = dict(forecasts)
+        self.last_measurements = {key:self.tracking.manager.tracks[key].stamp for key in forecasts}
+        self.last_velocities = {key:tuple(self.tracking.manager.tracks[key].state[2:]) for key in forecasts}
+        stop = Event()
+        deadline = time.monotonic()+max(.05,self.a.lead-.10)
+        obstacles = (route_obstacles if continues and not self.retry_with_all_tracks
+                     else tuple(forecasts.values()))
+        self.retry_with_all_tracks = False
 
-            s = rt.snapshot()
+        def search():
+            begin = time.perf_counter()
+            route,stats = rolling_route(
+                self.rt.grid,anchor,self.a.goal,start,self.a.step,self.a.nominal_speed,
+                self.a.horizon,obstacles,self.radius,
+                lambda: stop.is_set() or time.monotonic()>=deadline,
+                speeds=tuple(sorted({
+                    min(self.a.max_speed, v)
+                    for v in (0.075, 0.15, 0.225, 0.30)
+                })),
+            )
+            return route,stats,time.perf_counter()-begin
 
-            if s is None:
-                clear_since = None
-                continue
+        self.search = Search(self.number,now,start,anchor,trigger,change,self.tracking.manager.stamp,
+                             stop,self.worker.submit(search),
+                             omitted_rear_track=len(obstacles)<len(forecasts))
+        self.log_search('requested',now)
 
-            now, x, y, yaw, tw = s
+    def log_search(self,event,now,reason='',deviation=None):
+        task = self.search
+        result = task.stats or {}
+        self.rt.log.row('replanning',time=now,request_id=task.number,event=event,
+                        trigger=task.trigger,reason=reason,request_time=task.requested,
+                        forecast_stamp=task.forecast_stamp,plan_start=task.start,
+                        start_x=task.anchor[0],start_y=task.anchor[1],
+                        track_ids=json.dumps(task.changes['ids']),
+                        forecast_shift_m=task.changes['position_change'],
+                        velocity_change_m_s=task.changes['velocity_change'],
+                        seconds=task.seconds,expanded=result.get('expanded'),
+                        path_length=path_length(task.candidate.samples) if task.candidate else None,
+                        path_deviation=deviation,plan_id=self.rt.plans)
 
-            position = (x, y)
+    def reject(self,now,reason,failed=False):
+        if failed:
+            self.failed += 1
+        else:
+            self.rejected += 1
+        self.log_search('failed' if failed else 'rejected',now,reason)
+        self.search = None
 
-            # Проверка достижения цели
-            if math.hypot(
-                x - a.goal[0],
-                y - a.goal[1]
-            ) < 0.08:
-
-                rt.command()
-                rt.record(s, (0.0, 0.0), route)
-                rt.status = 'goal_reached'
+    def collect(self,now,position,forecasts,global_issue,hold_safe):
+        task = self.search
+        if task is None:
+            return
+        if task.candidate is None:
+            if not task.future.done():
+                if now>task.start:
+                    task.stop.set()
                 return
+            route,task.stats,task.seconds = task.future.result()
+            self.rt.plan(route,task.seconds,bool(forecasts) and not self.a.no_prediction,
+                         stats=task.stats,publish=False)
+            if len(route)<2:
+                self.reject(now,task.stats['reason'],failed=True)
+                return
+            task.candidate = Trajectory(route)
+            self.log_search('computed',now,task.stats['reason'])
+            if now>task.start+.12:
+                self.reject(now,'missed_start')
+                return
+        if now<task.start:
+            return
+        candidate = task.candidate
+        candidate_obstacles = self.route_obstacles(
+            position,self.current_yaw,now,forecasts,route=candidate)
+        issue = route_issue(self.rt.grid,candidate,position,now,self.a.horizon,
+                            candidate_obstacles,self.radius,min(.09,self.a.max_error))
+        if issue:
+            if issue=='predicted_conflict' and task.omitted_rear_track:
+                self.retry_with_all_tracks = True
+            self.reject(now,issue)
+            return
+        if now>task.start+.18 or now-self.tracking.manager.stamp>self.a.timeout:
+            self.reject(now,'stale_activation')
+            return
+        continuation = self.active is None or self.active.end-now <= max(2*self.a.lead,1.7)
+        if require_cost_improvement(global_issue,continuation,task.trigger,hold_safe):
+            old_cost = remaining_cost(self.rt.grid,self.active,now,self.a.goal,self.a.nominal_speed)
+            new_cost = remaining_cost(self.rt.grid,candidate,now,self.a.goal,self.a.nominal_speed)
+            if new_cost+self.a.switch_improvement>=old_cost:
+                self.reject(now,'insufficient_improvement')
+                return
+        deviation = (max(path_error(p[1],p[2],self.active.samples) for p in candidate.samples)
+                     if self.active is not None else None)
+        self.active = candidate
+        self.accepted += 1
+        self.rt.active_plan_id = self.rt.plans
+        self.rt.publish_path('planned',candidate.samples)
+        self.log_search('accepted',now,task.stats['reason'],deviation)
+        self.search = None
 
-            if not tracking.update(now, allow_prediction=True):
-                route = []
-                pending_route = []
-                next_plan = now
-                if planning_task is not None:
-                    discard_task = True
-                    if planning_task.done() or planning_task.cancel():
-                        planning_task = None
-                        discard_task = False
-                vx, vy = (0.0, 0.0)
-                status = 'LOST'
-                if tracking.stamp is not None:
-                    vx, vy = free_velocity(rt, s)
+    def route_turn(self,yaw,velocity,position,now):
+        """Prefer holonomic motion; turn for sustained route changes."""
+        if (self.a.lidar_layout != 'front'
+                or math.hypot(*velocity)<=.035
+                or self.active is None
+                or math.dist(position,self.a.goal)<.4):
+            self.turn_heading = None
+            return 0.
 
-                    if clear_since is None or now < clear_since:
-                        clear_since = now
+        target = self.active.at(min(now+3.,self.active.end))
+        dx = target[0]-position[0]
+        dy = target[1]-position[1]
 
-                    if now - clear_since < 5.0:
-                        speed = math.hypot(vx, vy)
-                        if speed > 0.08:
-                            vx *= 0.08 / speed
-                            vy *= 0.08 / speed
-                        status = 'CLEARED'
-                    else:
-                        status = 'FREE_NAVIGATION'
+        if math.hypot(dx,dy)<.15:
+            self.turn_heading = None
+            return 0.
 
-                    if not known_map_clear(
-                        rt, now, scan[0], buffer, s, vx, vy
-                    ):
-                        vx, vy = 0.0, 0.0
-                        clear_since = None
-                        status = 'BLOCKED'
-                else:
-                    clear_since = None
-                set_navigation(status, now)
-                cmd = rt.command(vx, vy, yaw)
-                rt.record(s, cmd, route)
-                time.sleep(0.05)
-                continue
+        direction = math.atan2(dy,dx)
+        error = math.remainder(direction-yaw,2*math.pi)
 
-            clear_since = None
-            set_navigation(tracking.status, now)
+        threshold = (
+            .20 if self.turn_heading is not None
+            else math.radians(110.)
+        )
 
-            # При отсутствии свежих измерений
-            # увеличиваем защитный радиус
-            radius = (
-                base_radius
-                + tracking.uncertainty_margin(0.15)
+        if abs(error)<=threshold:
+            self.turn_heading = None
+            return 0.
+
+        self.turn_heading = direction
+        return max(-.65,min(.65,1.8*error))
+
+    def route_obstacles(self,position,yaw,now,forecasts,route=None):
+        route = self.active if route is None else route
+        return tuple(obj for key,obj in forecasts.items()
+                     if (self.a.lidar_layout != 'front'
+                         or self.tracking.manager.tracks[key].status(now)=='TRACKING'
+                         or not departed_from_track(obj,route,position,yaw,now,self.radius)))
+
+    def step(self,s):
+        now,x,y,yaw,tw = s
+        position = (x,y)
+        self.current_yaw = yaw
+        self.diagnostics = {}
+        if not self.map_ready() or not self.tracking.update(now):
+            self.report('SENSOR_HOLD',s)
+            return
+        self.tracking.release_visible_tracks(now,self.scan,self.buffer)
+        forecasts = self.tracking.by_id(now+self.a.horizon+self.a.lead+.7)
+        obstacles = tuple(forecasts.values())
+        distance = min((math.dist(position,p.at(now)) for p in obstacles),default=None)
+
+        if self.initial is None:
+            route,seconds = calculate_initial_route(self.rt.grid,self.a,position,now+self.a.startup_delay)
+            if len(route)<2:
+                self.rt.status = 'initial_path_failed'
+                return True
+            self.initial = Trajectory(route)
+            self.release_at = route[0][0]
+            self.rt.plan(route,seconds,False,stats={'reason':'initial_astar'},publish=False)
+            self.rt.publish_path('initial',route)
+        if self.started is None:
+            clear = known_map_clear(self.rt,now,self.scan,self.buffer,s,0.,0.,self.boxes,self.traversal_limit)
+            if (now<self.release_at or clear is not True
+                    or (self.a.execute and self.motion_pub.get_num_connections()==0)):
+                self.report('PREPARING',s,distance=distance)
+                return
+            delta = now-self.initial.start
+            self.active = Trajectory([(t+delta,px,py) for t,px,py in self.initial.samples])
+            self.rt.active_plan_id = 1
+            self.rt.publish_path('planned',self.active.samples)
+            self.started = self.rt.execution_epoch = now
+            self.rt.waiting = 0.
+            self.rt.last_tick = now
+            self.rt.length = 0.
+            self.rt.log.save('execution_epoch',dict(initial_ready=self.release_at-self.a.startup_delay,
+                                                   release=self.release_at,motion=now))
+            if not self.a.execute:
+                self.rt.status = 'plan_only'
+                return True
+
+        if math.dist(position,self.a.goal)<.08 and segment_safe(position,position,now,now+.5,obstacles,self.radius):
+            self.report('GOAL_REACHED',s,distance=distance)
+            self.rt.goal_time = now
+            self.rt.status = 'goal_reached'
+            return True
+
+        if not self.actor_started and (math.hypot(tw.linear.x,tw.linear.y)>.025
+                                       or math.dist(position,self.a.start)>.04):
+            self.motion_pub.publish(Bool(data=True))
+            self.actor_started = True
+            self.rt.log.save('object_motion_trigger',dict(time=now,robot_x=x,robot_y=y))
+
+        route_obstacles = self.route_obstacles(position,yaw,now,forecasts)
+        global_issue = route_issue(self.rt.grid,self.active,position,now,self.a.horizon,
+                                   route_obstacles,self.radius,self.a.max_error)
+        hold_safe = segment_safe(position,position,now,now+self.traversal_limit+2*self.a.lead,
+                                 obstacles,self.radius)
+        previous = self.active
+        self.collect(now,position,forecasts,global_issue,hold_safe)
+        if self.active is not previous:
+            route_obstacles = self.route_obstacles(position,yaw,now,forecasts)
+            global_issue = route_issue(self.rt.grid,self.active,position,now,self.a.horizon,
+                                       route_obstacles,self.radius,self.a.max_error)
+        near_issue = route_issue(self.rt.grid,self.active,position,now,max(self.traversal_limit,self.a.lead),
+                                 route_obstacles,self.radius,self.a.max_error)
+
+        desired = (0.,0.) if near_issue or self.active is None else timed_velocity(
+            self.active,position,now,self.a.max_speed)
+        angular = self.route_turn(yaw,desired,position,now)
+        turn_blocked = False
+        if angular:
+            angle = math.remainder(self.turn_heading-yaw,2*math.pi)
+            turn_blocked = not hold_safe or not safe_scan_turn(
+                position,now,angle,self.a.lead,obstacles,self.radius)
+            if turn_blocked:
+                angular = 0.
+                self.turn_heading = None
+            else:
+                desired = (0.,0.)
+        if not angular and self.previous_stamp is not None and not near_issue:
+            difference = tuple(a-b for a,b in zip(desired,self.previous_velocity))
+            norm = math.hypot(*difference)
+            limit = .8*max(0.,min(.15,now-self.previous_stamp))
+            if norm>limit:
+                desired = tuple(b+v*limit/norm for b,v in zip(self.previous_velocity,difference))
+        forward = (math.cos(yaw),math.sin(yaw))
+        back = -sum(a*b for a,b in zip(forward,desired))
+        if turn_blocked and back>.01:
+            # A rejected turn cannot authorize a departure into the blind sector.
+            desired = (0.,0.)
+        elif back>.065:
+            # Limit the backward component of holonomic corrections.
+            desired = tuple(v+(back-.065)*axis for v,axis in zip(desired,forward))
+        displacement = tuple(p+v*self.traversal_limit for p,v in zip(position,desired))
+        clear = known_map_clear(self.rt,now,self.scan,self.buffer,s,*desired,self.boxes,self.traversal_limit)
+        moving = math.hypot(*desired) > .01 and not angular
+        motion_obstacles = route_obstacles if moving else obstacles
+        motion_safe = segment_safe(position,displacement,now,now+self.traversal_limit,
+                                   motion_obstacles,self.radius)
+
+        self.diagnostics = dict(
+            global_issue=global_issue,
+            near_issue=near_issue,
+            motion_safe=motion_safe,
+            hold_safe=hold_safe,
+            clear=clear,
+            obstacle_count=len(obstacles),
+            route_obstacle_count=len(route_obstacles),
+            stop_reason=(
+                'sensor_unavailable' if clear is None else
+                'lidar_or_static_block' if not clear else
+                'motion_conflict' if not motion_safe else
+                str(near_issue) if near_issue and not angular else
+                'turn_blocked' if turn_blocked else
+                'none'
+            )
+        )
+        continues = (clear is True and not angular and not near_issue and motion_safe
+                     and math.hypot(*desired)>.01)
+        change = self.forecast_change(now,forecasts)
+        if turn_blocked or not hold_safe:
+            trigger = 'unsafe_hold'
+        elif global_issue:
+            trigger = 'new_obstacle' if change['new_object'] and global_issue=='predicted_conflict' else global_issue
+        elif self.active.end-now<max(2*self.a.lead,1.6):
+            trigger = 'extend_horizon'
+        elif change['ids'] and now-self.last_request>=self.a.replan_period:
+            trigger = 'forecast_changed'
+        elif (now-self.last_request>=2*self.a.replan_period
+              and any(track.status(now)=='TRACKING' for track in self.tracking.manager.tracks.values())):
+            trigger = 'better_route_check'
+        else:
+            trigger = None
+        if trigger and self.search is None and now-self.last_request>=self.a.min_replan_interval:
+            self.request(now,position,trigger,forecasts,route_obstacles,change,continues)
+
+        if clear is None:
+            self.report('SENSOR_HOLD',s,distance=distance)
+        elif not clear:
+            self.report('LIDAR_HOLD',s,distance=distance)
+        elif not motion_safe or (near_issue and not angular):
+            self.report('REPLAN_HOLD',s,distance=distance)
+        elif angular:
+            self.report('SCAN_TURN',s,distance=distance,angular=angular)
+        else:
+            self.report('TRACK_ROUTE' if continues else 'WAIT_SCHEDULE',s,desired,distance)
+
+    def run(self):
+        try:
+            while self.rt.live():
+                s = self.rt.snapshot()
+                if s is None:
+                    self.rt.command()
+                    self.previous_velocity = (0.,0.)
+                elif self.step(s):
+                    return
+                time.sleep(.025)
+            self.rt.status = 'timeout_or_interrupted'
+        finally:
+            self.rt.command()
+            if self.search is not None:
+                self.search.stop.set()
+                self.log_search('interrupted',self.rt.rospy.Time.now().to_sec(),'execution_ended')
+            self.worker.shutdown(wait=True)
+            self.finish_stop(self.rt.rospy.Time.now().to_sec())
+            self.rt.navigation_summary = dict(
+                replans=self.accepted,replan_requests=self.number,replan_failed=self.failed,
+                replan_rejected=self.rejected,initial_length=path_length(self.initial.samples) if self.initial else None,
+                startup_delay=self.a.startup_delay,stop_count=self.stop_count,stop_seconds=self.stop_seconds,
+                detected_tracks=self.tracking.manager.next_id-1,
+                lost_tracks=len({key for key,states in self.tracking.track_transitions.items() if 'LOST' in states}),
             )
 
-            # Во время потери измерений не принимаем
-            # новые долгосрочные маршруты.
-            if tracking.status == 'PREDICTING':
 
-                pending_route = []
-
-                if planning_task is not None:
-                    discard_task = True
-                    if planning_task.done() or planning_task.cancel():
-                        planning_task = None
-                        discard_task = False
-
-            # Прогноз движения объекта
-            obstacle = tracking.trajectory(
-                now + a.horizon + a.lead + 2.0
-            )
-
-            obj = obstacle.at(now)
-
-            distance = math.hypot(
-                x - obj[0],
-                y - obj[1]
-            )
-
-            # Аварийная остановка
-            if distance <= radius:
-
-                rt.command()
-
-                route = []
-                pending_route = []
-
-                rt.record(
-                    s, (0.0, 0.0), route, distance
-                )
-
-                time.sleep(0.05)
-                continue
-
-            # =====================================
-            # ПОЛУЧЕНИЕ РЕЗУЛЬТАТА ПЛАНИРОВАНИЯ
-            # =====================================
-
-            if (
-                planning_task is not None
-                and planning_task.done()
-            ):
-
-                candidate, duration = planning_task.result()
-
-                print(
-                    '[PLAN RESULT]',
-                    'states=', len(candidate),
-                    'duration=', duration,
-                    'now=', now,
-                    'start_time=', candidate[0][0] if candidate else None,
-                    'tracking=', tracking.status,
-                    'discard=', discard_task,
-                    flush=True
-                )
-                if discard_task:
-                    candidate = []
-                discard_task = False
-
-                planning_task = None
-
-                # Принимаем только маршрут,
-                # время начала которого ещё не прошло
-                if (
-                    tracking.status == 'TRACKING'
-                    and candidate
-                    and candidate[0][0] >= now
-                ):
-
-                    pending_route = candidate
-
-                else:
-
-                    candidate = []
-
-                rt.plan(
-                    candidate,
-                    duration,
-                    not a.no_prediction
-                )
-
-            # =====================================
-            # ПЕРЕКЛЮЧЕНИЕ НА НОВЫЙ МАРШРУТ
-            # =====================================
-
-            if (
-                pending_route
-                and now >= pending_route[0][0]
-            ):
-
-                candidate = Trajectory(pending_route)
-
-                if now < candidate.end:
-
-                    target = candidate.at(now)
-
-                    error = math.hypot(
-                        x - target[0],
-                        y - target[1]
-                    )
-
-                    if (
-                        error <= a.max_error
-                        and route_safe(
-                            pending_route,
-                            position,
-                            now,
-                            obstacle,
-                            radius
-                        )
-                    ):
-
-                        route = pending_route
-                        print('[PLAN ACTIVATE] ACCEPTED', flush=True)
-
-                    elif not route:
-
-                        next_plan = now
-
-                pending_route = []
-
-            # =====================================
-            # ЗАПУСК ФОНОВОГО ПЛАНИРОВАНИЯ
-            # =====================================
-
-            if (
-                tracking.status == 'TRACKING'
-                and planning_task is None
-                and not pending_route
-                and now >= next_plan
-            ):
-
-                t0 = now + a.lead
-
-                # Если робот движется, новый маршрут
-                # начинается из прогнозируемой точки
-                # действующей траектории
-                start = position
-
-                if len(route) > 1:
-
-                    scheduled = Trajectory(route)
-
-                    if scheduled.start <= t0 <= scheduled.end:
-
-                        start = scheduled.at(t0)
-
-                    elif t0 > scheduled.end:
-
-                        start = route[-1][1:]
-
-                discard_task = False
-                planning_task = executor.submit(
-                    calculate_route,
-                    rt.grid,
-                    a,
-                    start,
-                    t0,
-                    obstacle,
-                    radius
-                )
-
-                next_plan = now + a.replan_period
-
-            # =====================================
-            # СЛЕДОВАНИЕ ПО ДЕЙСТВУЮЩЕМУ МАРШРУТУ
-            # =====================================
-
-            vx = 0.0
-            vy = 0.0
-
-            if len(route) > 1:
-
-                scheduled = Trajectory(route)
-
-                if now >= scheduled.end:
-
-                    route = []
-                    next_plan = now
-
-                elif now >= scheduled.start:
-
-                    target = scheduled.at(now)
-
-                    future = min(
-                        now + 0.15,
-                        scheduled.end
-                    )
-
-                    look = scheduled.at(future)
-
-                    tracking_error = math.hypot(
-                        x - target[0],
-                        y - target[1]
-                    )
-
-                    dt = future - now
-
-                    if (
-                        tracking_error > a.max_error
-                        or dt <= 0
-                        or not segment_safe(
-                            position,
-                            look,
-                            now,
-                            future,
-                            [obstacle],
-                            radius
-                        )
-                    ):
-
-                        route = []
-                        pending_route = []
-                        next_plan = now
-
-                    else:
-
-                        vx_plan = (
-                            look[0] - target[0]
-                        ) / dt
-
-                        vy_plan = (
-                            look[1] - target[1]
-                        ) / dt
-
-                        vx_correction = 1.5 * (
-                            target[0] - x
-                        )
-
-                        vy_correction = 1.5 * (
-                            target[1] - y
-                        )
-
-                        vx = vx_plan + vx_correction
-                        vy = vy_plan + vy_correction
-            # Ограничение движения при отсутствии измерений
-            if tracking.status == 'PREDICTING':
-
-                remaining = min(
-                    tracking.max_prediction_time - tracking.age,
-                    tracking.max_prediction_time
-                    - (time.monotonic() - tracking.received)
-                )
-
-                if (
-                    remaining <= 0.15
-                    or tracking.filter.position_uncertainty(
-                        tracking.age + 0.15
-                    ) > tracking.max_uncertainty
-                ):
-
-                    vx = 0.0
-                    vy = 0.0
-
-                    route = []
-                    pending_route = []
-
-                    next_plan = now
-
-            # =====================================
-            # ПРОВЕРКА ФАКТИЧЕСКОЙ КОМАНДЫ
-            # =====================================
-
-            speed = math.hypot(vx, vy)
-
-            if speed > a.max_speed:
-
-                scale = a.max_speed / speed
-
-                vx *= scale
-                vy *= scale
-
-            check_time = 0.15
-
-            predicted_position = (
-                x + vx * check_time,
-                y + vy * check_time
-            )
-
-            if (
-                not map_segment_free(
-                    rt.grid, position, predicted_position
-                )
-                or not segment_safe(
-                    position,
-                    predicted_position,
-                    now,
-                    now + check_time,
-                    [obstacle],
-                    radius
-                )
-            ):
-
-                vx = 0.0
-                vy = 0.0
-
-                route = []
-                pending_route = []
-                next_plan = now
-
-            # Отправка команды через watchdog
-            cmd = rt.command(vx, vy, yaw)
-
-            # Запись результатов
-            rt.record(
-                s,
-                cmd,
-                route,
-                distance
-            )
-
-            time.sleep(0.05)
-
-        rt.status = 'timeout_or_interrupted'
-
-    finally:
-
-        rt.command()
-
-        if planning_task is not None:
-            planning_task.cancel()
-
-        executor.shutdown(wait=True)
+def experiment(rt):
+    Navigation(rt).run()
 
 
 if __name__ == '__main__':

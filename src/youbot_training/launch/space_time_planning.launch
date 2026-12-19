@@ -1,9 +1,25 @@
 <launch>
+  <arg name="prediction_method" default="kalman"/>
+  <arg name="prediction_step" default="0.2"/>
+  <arg name="repulsive_gain" default="0.008"/>
+  <arg name="influence_distance" default="0.75"/>
+  <arg name="relaxation_time" default="0.8"/>
+  <arg name="max_object_speed" default="0.8"/>
+  <arg name="max_object_acceleration" default="1.0"/>
+  <arg name="object_radius" default="0.3"/>
+  <arg name="preferred_velocity" default="mean"/>
+  <arg name="process_noise" default="0.1"/>
+  <arg name="max_measurement_gap" default="1.0"/>
+  <arg name="planning_horizon" default="$(eval 16.0 if arg('prediction_method') == 'potential' else 12.0)"/>
+  <arg name="prediction_horizon" default="$(eval 22.0 if arg('prediction_method') == 'potential' else 12.0)"/>
+  <arg name="measurement_noise" default="0.0025"/>
+  <arg name="max_measurement_age" default="0.5"/>
   <arg name="gui" default="true"/>
   <arg name="rviz" default="true"/>
   <arg name="execute" default="true"/>
-  <arg name="prediction_method" default="kalman"/>
+  <arg name="fixed_frame" default="youbot/odom"/>
   <arg name="tracking_source" default="ground_truth"/>
+  <arg name="tracking_roi" default="[2.8, 3.8, -2.0, 2.0]"/>
   <include file="$(find youbot_gazebo)/launch/youbot.launch">
     <arg name="gui" value="$(arg gui)"/>
     <arg name="youbot_model" value="$(find youbot_description)/robots/youbot_base.urdf.xacro"/>
@@ -12,21 +28,41 @@
   <node if="$(eval arg('tracking_source') == 'ground_truth')" pkg="youbot_training" type="gazebo_object_tracker.py" name="gazebo_object_tracker">
     <param name="model_name" value="crossing_object"/>
   </node>
-  <node if="$(eval arg('tracking_source') == 'lidar')" pkg="youbot_training" type="lidar_object_tracker.py" name="lidar_object_tracker"/>
+  <node if="$(eval arg('tracking_source') == 'lidar')" pkg="youbot_training" type="lidar_object_tracker.py" name="lidar_object_tracker">
+    <rosparam param="roi" subst_value="true">$(arg tracking_roi)</rosparam>
+  </node>
   <node pkg="youbot_training" type="linear_predictor.py" name="linear_predictor">
-    <param name="prediction_horizon" value="12.0"/>
+    <param name="prediction_horizon" value="$(arg prediction_horizon)"/>
   </node>
   <node pkg="youbot_training" type="kalman_predictor.py" name="kalman_predictor">
-    <param name="prediction_horizon" value="12.0"/>
+    <param name="prediction_horizon" value="$(arg prediction_horizon)"/>
   </node>
   <node pkg="youbot_training" type="astar_planner.py" name="astar_planner" output="screen"/>
   <node pkg="youbot_training" type="space_time_astar.py" name="space_time_astar" output="screen">
     <param name="prediction_method" value="$(arg prediction_method)"/>
     <param name="planning_lead_time" value="5.0"/>
+    <param name="planning_horizon" value="$(arg planning_horizon)"/>
   </node>
   <node if="$(arg execute)" pkg="youbot_training" type="timed_path_follower.py" name="timed_path_follower">
     <param name="face_tracked_object" value="$(eval arg('tracking_source') == 'lidar')"/>
     <param name="prediction_method" value="$(arg prediction_method)"/>
   </node>
   <node if="$(arg rviz)" pkg="rviz" type="rviz" name="rviz" args="-d $(find youbot_training)/config/planning.rviz"/>
+  <node if="$(eval arg('prediction_method') == 'potential')"
+        pkg="youbot_training" type="potential_predictor.py" name="potential_predictor" output="screen">
+    <param name="prediction_step" value="$(arg prediction_step)"/>
+    <param name="repulsive_gain" value="$(arg repulsive_gain)"/>
+    <param name="influence_distance" value="$(arg influence_distance)"/>
+    <param name="relaxation_time" value="$(arg relaxation_time)"/>
+    <param name="max_object_speed" value="$(arg max_object_speed)"/>
+    <param name="max_object_acceleration" value="$(arg max_object_acceleration)"/>
+    <param name="object_radius" value="$(arg object_radius)"/>
+    <param name="preferred_velocity" value="$(arg preferred_velocity)"/>
+    <param name="process_noise" value="$(arg process_noise)"/>
+    <param name="max_measurement_gap" value="$(arg max_measurement_gap)"/>
+    <param name="prediction_horizon" value="$(arg prediction_horizon)"/>
+    <param name="measurement_noise" value="$(arg measurement_noise)"/>
+    <param name="max_measurement_age" value="$(arg max_measurement_age)"/>
+    <param name="fixed_frame" value="$(arg fixed_frame)"/>
+  </node>
 </launch>

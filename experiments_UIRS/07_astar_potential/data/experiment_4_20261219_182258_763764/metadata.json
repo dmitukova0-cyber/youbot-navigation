@@ -1,0 +1,336 @@
+{
+  "mode": "gazebo",
+  "execute": true,
+  "zone_confirmed": false,
+  "estop_confirmed": false,
+  "driver_timeout_confirmed": false,
+  "sensor_confirmed": false,
+  "without_person": false,
+  "no_prediction": false,
+  "prediction_method": "potential",
+  "preferred_velocity": "mean",
+  "process_noise": 0.1,
+  "max_measurement_gap": 1.0,
+  "motion_scenario": "original",
+  "scene": "complex",
+  "scene_file": "/home/diana/catkin_ws/src/youbot_training/config/scenes.json",
+  "lidar_layout": "front",
+  "measurement_source": "lidar",
+  "prediction_step": 0.2,
+  "repulsive_gain": 0.008,
+  "influence_distance": 0.75,
+  "relaxation_time": 0.8,
+  "max_object_speed": 0.8,
+  "max_object_acceleration": 1.0,
+  "object_radius": 0.3,
+  "goal": [
+    5.2,
+    0.0
+  ],
+  "start": [
+    0.2,
+    0.0
+  ],
+  "obstacle": [
+    2.0,
+    0.0,
+    0.8,
+    1.6
+  ],
+  "bounds": [
+    -1.0,
+    -3.0,
+    6.0,
+    3.0
+  ],
+  "resolution": 0.2,
+  "robot_radius": 0.4,
+  "max_error": 0.15,
+  "max_speed": 0.3,
+  "duration": 180.0,
+  "timeout": 0.5,
+  "step": 0.25,
+  "horizon": 8.0,
+  "replan_period": 1.5,
+  "lead": 0.65,
+  "startup_delay": 10.0,
+  "nominal_speed": 0.15,
+  "min_replan_interval": 0.45,
+  "forecast_change": 0.18,
+  "velocity_change": 0.055,
+  "switch_improvement": 0.22,
+  "noise_std": 0.001,
+  "seed": 42,
+  "object_speed": 0.12,
+  "object_x": 2.0,
+  "object_y": -2.0,
+  "odom_topic": "/youbot/odom",
+  "cmd_topic": "/youbot/cmd_vel",
+  "frame": "youbot/odom",
+  "base_frame": "youbot/base_link",
+  "tracking_topic": "/experiment/measurement",
+  "safety_topic": "/experiment/safety_clear",
+  "output": "/home/diana/catkin_ws/experiments_UIRS/07_astar_potential/data",
+  "number": 4,
+  "scene_config": {
+    "description": "\u0421\u0442\u0435\u043d\u044b, \u0447\u0435\u0442\u044b\u0440\u0435 \u0431\u043b\u043e\u043a\u0430 \u0438 \u0442\u0440\u0438 \u043e\u0431\u044a\u0435\u043a\u0442\u0430 \u043f\u043e \u043d\u0435\u0437\u0430\u0432\u0438\u0441\u0438\u043c\u044b\u043c \u043c\u0430\u0440\u0448\u0440\u0443\u0442\u0430\u043c",
+    "boxes": [
+      [
+        1.45,
+        1.57,
+        1.25,
+        0.22
+      ],
+      [
+        3.72,
+        -1.87,
+        2.0,
+        0.24
+      ],
+      [
+        0.92,
+        -0.91,
+        0.32,
+        0.53
+      ],
+      [
+        2.78,
+        0.84,
+        0.45,
+        0.43
+      ],
+      [
+        4.0,
+        0.3,
+        0.36,
+        0.5
+      ],
+      [
+        4.61,
+        1.66,
+        0.44,
+        0.48
+      ]
+    ],
+    "objects": [
+      {
+        "name": "lower",
+        "waypoints": [
+          [
+            0,
+            4.75,
+            -0.94
+          ],
+          [
+            14,
+            3.55,
+            -0.94
+          ],
+          [
+            33,
+            5.25,
+            -1.45
+          ]
+        ]
+      },
+      {
+        "name": "middle",
+        "waypoints": [
+          [
+            0,
+            1.58,
+            0.78
+          ],
+          [
+            15,
+            1.99,
+            -0.14
+          ],
+          [
+            28,
+            2.23,
+            -1.74
+          ],
+          [
+            34,
+            2.13,
+            -2.28
+          ]
+        ]
+      },
+      {
+        "name": "upper",
+        "delay": 4,
+        "waypoints": [
+          [
+            0,
+            3.38,
+            1.8
+          ],
+          [
+            12,
+            3.55,
+            0.86
+          ],
+          [
+            19,
+            4.06,
+            0.92
+          ],
+          [
+            27,
+            4.02,
+            1.85
+          ],
+          [
+            35,
+            3.65,
+            2.6
+          ]
+        ]
+      }
+    ]
+  },
+  "static_obstacle_count": 6,
+  "dynamic_obstacle_count": 3,
+  "static_boxes": [
+    [
+      1.45,
+      1.57,
+      1.25,
+      0.22
+    ],
+    [
+      3.72,
+      -1.87,
+      2.0,
+      0.24
+    ],
+    [
+      0.92,
+      -0.91,
+      0.32,
+      0.53
+    ],
+    [
+      2.78,
+      0.84,
+      0.45,
+      0.43
+    ],
+    [
+      4.0,
+      0.3,
+      0.36,
+      0.5
+    ],
+    [
+      4.61,
+      1.66,
+      0.44,
+      0.48
+    ]
+  ],
+  "motion_models": [
+    {
+      "name": "lower",
+      "waypoints": [
+        [
+          0,
+          4.75,
+          -0.94
+        ],
+        [
+          14,
+          3.55,
+          -0.94
+        ],
+        [
+          33,
+          5.25,
+          -1.45
+        ]
+      ],
+      "delay": 0.09591401976868257,
+      "blend": 0.65
+    },
+    {
+      "name": "middle",
+      "waypoints": [
+        [
+          0,
+          1.58,
+          0.78
+        ],
+        [
+          15,
+          1.99,
+          -0.14
+        ],
+        [
+          28,
+          2.23,
+          -1.74
+        ],
+        [
+          34,
+          2.13,
+          -2.28
+        ]
+      ],
+      "delay": 0.0037516132834000404,
+      "blend": 0.65
+    },
+    {
+      "name": "upper",
+      "waypoints": [
+        [
+          0,
+          3.38,
+          1.8
+        ],
+        [
+          12,
+          3.55,
+          0.86
+        ],
+        [
+          19,
+          4.06,
+          0.92
+        ],
+        [
+          27,
+          4.02,
+          1.85
+        ],
+        [
+          35,
+          3.65,
+          2.6
+        ]
+      ],
+      "delay": 4.041254397755368,
+      "blend": 0.65
+    }
+  ],
+  "synthetic_measurements": false,
+  "effective_prediction_method": "potential",
+  "potential_parameters": {
+    "prediction_step": 0.2,
+    "repulsive_gain": 0.008,
+    "influence_distance": 0.75,
+    "relaxation_time": 0.8,
+    "max_object_speed": 0.8,
+    "max_object_acceleration": 1.0,
+    "object_radius": 0.3
+  },
+  "preferred_velocity_samples": 5,
+  "filter_parameters": {
+    "process_noise": 0.1,
+    "measurement_noise": 1e-06,
+    "max_measurement_gap": 1.0
+  },
+  "map_source": "predefined_known_map",
+  "ground_truth_source": "gazebo"
+}

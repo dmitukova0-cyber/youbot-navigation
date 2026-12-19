@@ -1,21 +1,114 @@
 #!/usr/bin/env python3
 """Gazebo fixtures and object motion for experiments."""
 
+import math
 import sys
 import time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import random
 import rospy
+from std_msgs.msg import Bool
 
-from geometry_msgs.msg import Pose, PointStamped
+from geometry_msgs.msg import Pose
 from gazebo_msgs.msg import ModelState
 from gazebo_msgs.srv import SpawnModel
 from nav_msgs.msg import OccupancyGrid
 
-from experiment_common import arguments, make_grid
+from experiment_common import arguments, make_grid, static_box, static_boxes
 from crossing_demo import box_sdf
+from gazebo_object_tracker import GazeboObjectTracker
+from youbot_training.scenes import COLORS, OBJECT_SIDE, scene_motions
+
+
+def scenario_position(a, elapsed):
+    """Задаёт воспроизводимую траекторию сцены независимо от предиктора."""
+    scenario = a.motion_scenario
+    speed = a.object_speed
+    x, y = a.object_x, a.object_y
+    if scenario == 'stationary':
+        return x, y
+    direction = -1. if y >= 0. else 1.
+    end_y = direction*2.
+    if scenario == 'uniform':
+        return x, y+direction*min(abs(end_y-y), speed*elapsed)
+    if scenario == 'speed_change':
+        # Первые пять секунд движение вдвое медленнее номинального.
+        travel = speed*(.5*min(5., elapsed)+1.5*max(0., elapsed-5.))
+        return x, y+direction*min(abs(end_y-y), travel)
+    if scenario == 'turn':
+        # Четверть окружности с заданной касательной, затем движение вдоль X.
+        radius = .6
+        angle = min(math.pi/2, speed*elapsed/radius)
+        tail = max(0., speed*elapsed-radius*math.pi/2)
+        return min(x+1.4, x+radius*(1.-math.cos(angle))+tail), y+direction*radius*math.sin(angle)
+    bx, by, sx, _ = a.obstacle
+    if scenario == 'near_wall':
+        # Изгиб вдоль левой стороны стены без пересечения с ней.
+        travel = min(3.2, speed*elapsed)
+        return bx-sx/2-.45-.2*math.cos(math.pi*travel/3.2), by-1.6+travel
+    if scenario == 'occlusion':
+        # Поперечный проход позади преграды от штатной точки старта робота.
+        return bx+sx/2+.5, by-1.6+min(3.2, speed*elapsed)
+    raise ValueError('scenario_position requires an optional motion scenario')
+
+
+def motion_gate():
+    started = [False]
+
+    def callback(msg):
+        if msg.data:
+            started[0] = True
+
+    subscriber = rospy.Subscriber(
+        '/experiment/start_motion',
+        Bool,
+        callback,
+        queue_size=1
+    )
+    return started, subscriber
+
+
+def run_configured_scene(a, create):
+    """Создаёт независимые движущиеся модели и отдельно публикует измеренную истину Gazebo."""
+    for i, box in enumerate(static_boxes(a)):
+        create(f'experiment_static_{i}',*box,.8,'0.20 0.28 0.82 1')
+    started, motion_sub = motion_gate()
+
+    rospy.loginfo('Waiting for initial robot path...')
+
+    while not started[0] and not rospy.is_shutdown():
+        time.sleep(0.02)
+
+    if rospy.is_shutdown():
+        return
+
+    motions = scene_motions(a.scene_config,a.seed)
+    for i,motion in enumerate(motions):
+        create(motion.name,*motion.position(0.),OBJECT_SIDE,OBJECT_SIDE,1.2,
+               ' '.join(map(str,(*COLORS[i%len(COLORS)],1.))))
+    state_pub = rospy.Publisher('/gazebo/set_model_state',ModelState,queue_size=20)
+    epoch = None
+
+    def tick(_event):
+        nonlocal epoch
+        if not started[0]:
+            return
+        if not state_pub.get_num_connections():
+            return
+        now = rospy.Time.now().to_sec()
+        if epoch is None or now < epoch:
+            epoch = now
+        for motion in motions:
+            state = ModelState()
+            state.model_name,state.reference_frame = motion.name,'world'
+            state.pose.orientation.w = 1.
+            state.pose.position.z = .6
+            state.pose.position.x,state.pose.position.y = motion.position(now-epoch)
+            state_pub.publish(state)
+
+    timer = rospy.Timer(rospy.Duration(.02),tick,reset=True)
+    rospy.spin()
 
 
 def main():
@@ -33,32 +126,6 @@ def main():
     synthetic = rospy.get_param('~synthetic_measurements', True)
     crossing = rospy.get_param('~crossing', False)
 
-    # Формирование искусственных измерений
-    rng = random.Random(a.seed)
-
-    if synthetic:
-        measurement = rospy.Publisher(
-            a.tracking_topic,
-            PointStamped,
-            queue_size=10
-        )
-
-        def noisy(msg):
-            out = PointStamped()
-            out.header = msg.header
-
-            out.point.x = msg.point.x + rng.gauss(0, a.noise_std)
-            out.point.y = msg.point.y + rng.gauss(0, a.noise_std)
-
-            measurement.publish(out)
-
-        sub = rospy.Subscriber(
-            '/experiment/truth',
-            PointStamped,
-            noisy,
-            queue_size=100
-        )
-
     # Подключение к сервису создания моделей Gazebo
     rospy.wait_for_service('/gazebo/spawn_sdf_model', timeout=30)
 
@@ -75,9 +142,17 @@ def main():
         pose.position.z = sz / 2
         pose.orientation.w = 1.0
 
+        description = box_sdf(name, sx, sy, sz, color, True)
+        if number == 4 and name != 'experiment_floor':
+            description = description.replace('</link>', (
+                '<sensor name="contact" type="contact"><always_on>true</always_on>'
+                '<update_rate>25</update_rate><contact><collision>collision</collision></contact>'
+                '<plugin name="report_contact" filename="libgazebo_ros_bumper.so">'
+                '<bumperTopicName>/experiment/contacts</bumperTopicName>'
+                '<frameName>world</frameName></plugin></sensor></link>'))
         result = spawn(
             name,
-            box_sdf(name, sx, sy, sz, color, True),
+            description,
             '',
             pose,
             'world'
@@ -109,8 +184,6 @@ def main():
 
     msg.data = data
 
-    pub.publish(msg)
-
     # Создание рабочей области
     xmin, ymin, xmax, ymax = a.bounds
 
@@ -124,8 +197,21 @@ def main():
         '0.65 0.65 0.65 1'
     )
 
+    # Карта и движущиеся модели используют одну эпоху Gazebo.
+    clock_deadline = time.monotonic()+3.
+    while rospy.Time.now() == rospy.Time() and not rospy.is_shutdown():
+        if time.monotonic() >= clock_deadline:
+            raise RuntimeError('Gazebo did not publish /clock')
+        time.sleep(.01)
+    msg.header.stamp = rospy.Time.now()
+    pub.publish(msg)
+
+    if a.scene != 'original':
+        run_configured_scene(a,create)
+        return
+
     # Эксперимент 1: статическое препятствие
-    if number in (1, 4):
+    if static_box(a) is not None:
         create(
             'experiment_static',
             *a.obstacle,
@@ -138,7 +224,9 @@ def main():
             return
 
     # Начальные координаты динамического объекта
-    if number == 2 and crossing:
+    if a.motion_scenario != 'original':
+        object_x, object_y = scenario_position(a, 0.)
+    elif number == 2 and crossing:
         object_x = a.object_x
         object_y = a.object_y
 
@@ -150,6 +238,16 @@ def main():
         object_x = a.object_x
         object_y = a.object_y
 
+    started, motion_sub = (
+        motion_gate() if number == 4 else ([True], None)
+    )
+
+    while not started[0] and not rospy.is_shutdown():
+        time.sleep(0.02)
+
+    if rospy.is_shutdown():
+        return
+
     # Создание динамического объекта
     create(
         'experiment_person',
@@ -160,6 +258,11 @@ def main():
         1.2,
         '0.9 0.1 0.1 1'
     )
+
+    if synthetic:
+        # Виртуальный датчик читает состояние Gazebo самостоятельно.
+        GazeboObjectTracker(model_name='experiment_person', fixed_frame=a.frame,
+                                     output=a.tracking_topic, noise_std=a.noise_std, seed=a.seed)
 
     # Издатель команд изменения положения объекта
     state_pub = rospy.Publisher(
@@ -194,10 +297,13 @@ def main():
     def tick(event):
         nonlocal epoch
 
+        if not started[0]:
+            return
+
         now = rospy.Time.now().to_sec()
 
         # Начало отсчёта при первом вызове таймера
-        if epoch is None:
+        if epoch is None or now < epoch:
             epoch = now
 
             rospy.loginfo(
@@ -216,7 +322,9 @@ def main():
 
         # Эксперимент 2: поперечное движение
         # Объект движется слева направо
-        if number == 2 and crossing:
+        if a.motion_scenario != 'original':
+            state.pose.position.x, state.pose.position.y = scenario_position(a, elapsed)
+        elif number == 2 and crossing:
             state.pose.position.x = a.object_x
 
             state.pose.position.y = max(
@@ -245,7 +353,7 @@ def main():
         state_pub.publish(state)
 
     # Частота обновления положения — 100 Гц
-    timer = rospy.Timer(rospy.Duration(0.01), tick)
+    timer = rospy.Timer(rospy.Duration(0.01), tick, reset=True)
 
     rospy.spin()
 
