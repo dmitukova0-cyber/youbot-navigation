@@ -782,8 +782,8 @@ class Navigation:
         )
         continues = (clear is True and not angular and not near_issue and motion_safe
                      and math.hypot(*desired)>.01)
-        if (points is not None and not hold_safe and
-                (self.recovery_requested and global_issue or not continues and near_issue)):
+        if (points is not None and not hold_safe and not continues and
+                (near_issue or not motion_safe or clear is False)):
             if self.recover(now,position,forecasts,points):
                 # The connector starts at the measured velocity, so there is no
                 # zero-velocity tick between the old and emergency trajectories.
@@ -792,13 +792,7 @@ class Navigation:
                 self.report('TRACK_ROUTE',s,self.measured_velocity,distance)
                 return
         change = self.forecast_change(now,forecasts)
-        safe_evasive_motion = (
-            continues
-            and not global_issue
-            and now+self.a.lead+.65 < self.evasive_until
-        )
-
-        if (not hold_safe and not safe_evasive_motion) or (not continues and turn_blocked):
+        if not continues and (not hold_safe or turn_blocked):
             trigger = 'unsafe_hold'
         elif global_issue:
             trigger = 'new_obstacle' if change['new_object'] and global_issue=='predicted_conflict' else global_issue
