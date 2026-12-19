@@ -1,4 +1,9 @@
 <launch>
+  <arg name="diagnostics" default="false"/>
+  <arg name="diagnostics_flag" value="$(eval '--diagnostics' if arg('diagnostics') else '')"/>
+  <arg name="stationary_robot" default="false"/>
+  <arg name="stationary_flag" value="$(eval '--stationary-robot' if arg('stationary_robot') else '')"/>
+  <arg name="observation_duration" default="30.0"/>
   <arg name="prediction_method" default="kalman"/>
   <arg name="motion_scenario" default="original"/>
   <arg name="prediction_step" default="0.2"/>
@@ -136,7 +141,8 @@
           --tracking-topic /experiment/measurement
           --output $(arg output)
           $(arg execute_flag)
-          $(arg baseline_flag)"
+          $(arg baseline_flag) $(arg diagnostics_flag) $(arg stationary_flag)
+          --observation-duration $(arg observation_duration)"
         output="screen"/>
 
   <!-- Истинные координаты объекта для оценки точности -->

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import json
 import sys
 from pathlib import Path
 
@@ -49,6 +50,7 @@ def save(name):
     plt.legend()
     plt.tight_layout()
     plt.savefig(output / name, dpi=300)
+    plt.savefig(output / Path(name).with_suffix('.svg'))
     plt.close()
 
 
@@ -138,6 +140,7 @@ plt.ylabel('RMSE, м')
 plt.grid(axis='y', alpha=0.3)
 plt.tight_layout()
 plt.savefig(output / '05_rmse.png', dpi=300)
+plt.savefig(output / '05_rmse.svg')
 plt.close()
 
 
@@ -251,3 +254,34 @@ print('\nСредняя частота обновления, Гц:')
 print(tracking['frequency'].mean())
 
 print(f'\nГрафики сохранены в: {output}')
+# Covariances are in the units of the corresponding state components.
+if (root/'kalman_diagnostics.csv').exists():
+    diagnostics = pd.read_csv(root/'kalman_diagnostics.csv',keep_default_na=False).sort_values('time')
+    state_names = ('x','y','vx','vy')
+
+    def entries(key, index):
+        return [float(np.asarray(value)[index]) if value is not None else np.nan
+                for value in map(json.loads,diagnostics[key])]
+
+    for key, title, labels, indices in (
+        ('p_prior','P до коррекции',state_names,[(i,i) for i in range(4)]),
+        ('p_posterior','P после коррекции',state_names,[(i,i) for i in range(4)]),
+        ('gain','Коэффициенты Калмана K',[f'{name} ← {axis}' for name in state_names for axis in ('x','y')],
+         [(i,j) for i in range(4) for j in range(2)]),
+        ('innovation','Невязка, м',('x','y'),[(0,),(1,)]),
+    ):
+        plt.figure(figsize=(10,4))
+        for label,index in zip(labels,indices):
+            plt.plot(diagnostics['time'],entries(key,index),label=label)
+        plt.xlabel('Время Gazebo, с')
+        plt.ylabel(title)
+        save(f'diagnostics_{key}.png')
+
+if len(truth)>=2 and {'vx','vy'} <= set(tracking):
+    for axis in ('x','y'):
+        plt.figure(figsize=(10,4))
+        plt.plot(truth['time'],np.gradient(truth[axis],truth['time']),label='Gazebo')
+        plt.plot(t,tracking['v'+axis],label='Калман')
+        plt.xlabel('Время Gazebo, с')
+        plt.ylabel(f'v{axis}, м/с')
+        save(f'velocity_{axis}.png')

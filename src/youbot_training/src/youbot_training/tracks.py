@@ -84,12 +84,12 @@ def fit_box_center(points, origin, side, first_blocked=False, last_blocked=False
 class Track:
     """Хранит последнее измерение, ковариацию и историю одного объекта."""
 
-    def __init__(self, track_id, q, r, stamp, point, max_gap=1.):
+    def __init__(self, track_id, q, r, stamp, point, max_gap=1., *, diagnostics=None):
         self.id = track_id
         self.q,self.r = q,r
         self.max_gap = max_gap
         self.filter = KalmanCV(q,r)
-        self.state = self.filter.update(point)
+        self.state = self.filter.update(point,diagnostics=diagnostics)
         self.stamp = stamp
         self.measurement = point
         self.velocities = deque(maxlen=5)
@@ -97,16 +97,16 @@ class Track:
         self.confirmations = 1
         self.confirmed = False
 
-    def observe(self, stamp, point):
+    def observe(self, stamp, point, *, diagnostics=None):
         """Обновляет существующий ID в момент ассоциированного измерения."""
         dt = stamp-self.stamp
         if dt > self.max_gap:
             self.filter = KalmanCV(self.q,self.r)
             self.velocities.clear()
             self.positions.clear()
-            self.state = self.filter.update(point)
+            self.state = self.filter.update(point,diagnostics=diagnostics)
         else:
-            self.state = self.filter.update(point, dt)
+            self.state = self.filter.update(point,dt,diagnostics=diagnostics)
             self.velocities.append(self.state[2:].copy())
         self.stamp, self.measurement = stamp, point
         self.positions.append((stamp,point))
@@ -144,7 +144,7 @@ class Track:
             return .6
         return 3.*self.filter.position_uncertainty(now-self.stamp+.15)
 
-    def future(self, now, end, method, model, obstacles, preference):
+    def future(self, now, end, method, model, obstacles, preference, *, diagnostics=None):
         """Формирует прогноз к общему времени окончания плана."""
         state,covariance = self.state_at(now)
         if self.status(now) == 'TRACKING':
@@ -158,7 +158,7 @@ class Track:
             samples = [(anchor,x,y),(end,x,y)]
         elif method == 'potential':
             desired = preferred_velocity(state[2:], self.velocities, preference)
-            samples = model.predict(state,anchor,end-anchor,obstacles,desired)
+            samples = model.predict(state,anchor,end-anchor,obstacles,desired,diagnostics=diagnostics)
         else:
             samples = [(anchor,x,y),(end,x+vx*(end-anchor),y+vy*(end-anchor))]
         return Trajectory(samples, margin=self.margin(now))
@@ -175,7 +175,7 @@ class TrackSet:
         self.next_id = 1
         self.seen_confirmed = False
 
-    def update(self, stamp, points):
+    def update(self, stamp, points, *, diagnostics=None):
         """Обрабатывает один хронологически новый кадр детектора."""
         if (not math.isfinite(stamp) or stamp <= 0. or
                 (self.stamp is not None and stamp <= self.stamp)):
@@ -202,11 +202,12 @@ class TrackSet:
             costs.append(row)
         matched = set()
         for i,j in associate(costs):
-            tracks[i].observe(stamp,points[j])
+            tracks[i].observe(stamp,points[j],diagnostics=None if diagnostics is None else diagnostics.setdefault(tracks[i].id,{}))
             self.seen_confirmed |= tracks[i].confirmed
             matched.add(j)
         for j,point in enumerate(points):
             if j not in matched:
-                self.tracks[self.next_id] = Track(self.next_id,self.q,self.r,stamp,point,self.max_gap)
+                self.tracks[self.next_id] = Track(self.next_id,self.q,self.r,stamp,point,self.max_gap,
+                                                  diagnostics=None if diagnostics is None else diagnostics.setdefault(self.next_id,{}))
                 self.next_id += 1
         return True

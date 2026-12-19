@@ -665,6 +665,25 @@
       }
     ]
   },
+  "sudden_crossing": {
+    "boxes": [[1.9, -1.05, 0.22, 0.8]],
+    "objects": [
+      {"name": "hidden_crossing", "waypoints": [[0, 2.45, -1.4], [6, 2.45, -1.4], [17, 2.45, 0.0], [32, 2.45, 1.9]]}
+    ]
+  },
+  "sudden_multi_crossing": {
+    "boxes": [[1.8, -1.08, 0.22, 0.8], [2.95, 1.06, 0.22, 0.8]],
+    "objects": [
+      {"name": "hidden_south", "waypoints": [[0, 2.4, -1.5], [5, 2.4, -1.5], [17, 2.4, 0.0], [32, 2.4, 1.9]]},
+      {"name": "hidden_north", "waypoints": [[0, 3.8, 1.5], [13, 3.8, 1.5], [27, 3.8, 0.0], [43, 3.8, -1.9]]}
+    ]
+  },
+  "unexpected_turn": {
+    "boxes": [],
+    "objects": [
+      {"name": "turning_actor", "waypoints": [[0, 1.1, 1.45], [12, 2.9, 1.45], [23, 3.3, 0.0], [34, 3.3, -1.55]]}
+    ]
+  },
   "corridor_head_on": {
     "description": "Двусторонний коридор с расширением для разъезда",
     "boxes": [

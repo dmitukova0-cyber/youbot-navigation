@@ -11,6 +11,27 @@ from experiment_common import run_main, Tracking
 
 def experiment(rt):
     a=rt.a; tracking=Tracking(rt); route=[(0.,*a.start),(0.,*a.goal)]
+    if getattr(a,'stationary_robot',False):
+        route = [(0.,*a.start)]
+        rt.plan(route,0.,False)
+        start = None
+        while rt.live():
+            s = rt.snapshot()
+            if s is None:
+                continue
+            now = s[0]
+            if start is None:
+                start = now
+            rt.command()
+            if not a.without_person:
+                tracking.update(now,required=False)
+            rt.record(s,(0.,0.),route)
+            if now-start >= a.observation_duration:
+                rt.status = 'observation_complete'
+                return
+            time.sleep(.05)
+        rt.status = 'timeout_or_interrupted'
+        return
     rt.plan(route,0.,False)
     dx,dy=a.goal[0]-a.start[0],a.goal[1]-a.start[1]; length=math.hypot(dx,dy)
     if length==0: raise ValueError('start equals goal')

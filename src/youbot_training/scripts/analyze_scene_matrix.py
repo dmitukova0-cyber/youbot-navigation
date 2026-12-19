@@ -150,6 +150,43 @@ def audit_coverage(path, metadata):
     return longest,uncertain
 
 
+def replanning_metrics(path,plans):
+    events = read_csv(path/'replanning.csv')
+    candidates = [p for p in plans if int(p['plan_id'])>1 and p['success']=='True']
+    counts = {event:len({row['request_id'] for row in events if row['event']==event})
+              for event in ('requested','accepted','rejected','failed')}
+    measured = {}
+    for row in sorted(read_csv(path/'tracking.csv'),key=lambda row:float(row['time'])):
+        if row.get('track_id'):
+            measured.setdefault(str(row['track_id']),float(row['time']))
+    reactions = {key:dict(track_id=key,first_detection_time=stamp,request_time=None,
+                          request_id=None,request_seconds=None,accepted_time=None,
+                          accepted_request_id=None,accepted_seconds=None)
+                 for key,stamp in measured.items()}
+    for row in sorted(events,key=lambda row:float(row['time'])):
+        event = row['event']
+        if (event not in ('requested','accepted') or
+                row['trigger'] not in ('new_obstacle','predicted_conflict','unsafe_hold')):
+            continue
+        tracks = {str(key) for field in ('track_ids','changed_track_ids')
+                  for key in json.loads(row.get(field) or '[]')}
+        timestamp = float(row['time'])
+        label = 'request' if event=='requested' else 'accepted'
+        for key in tracks & reactions.keys():
+            data = reactions[key]
+            if timestamp >= data['first_detection_time'] and data[f'{label}_time'] is None:
+                data[f'{label}_time'] = timestamp
+                data[f'{label}_id' if label=='request' else 'accepted_request_id'] = row['request_id']
+                data[f'{label}_seconds'] = timestamp-data['first_detection_time']
+    return dict(replan_calculated=len(candidates),replan_requests=counts['requested'],
+                replan_accepted=counts['accepted'],replan_rejected=counts['rejected'],
+                replan_failed=counts['failed'],reaction_by_track=list(reactions.values()),
+                **{f'reaction_{label}_seconds':min((d[f'{label}_seconds'] for d in reactions.values()
+                                                    if d[f'{label}_seconds'] is not None),default=None)
+                   for label in ('request','accepted')})
+
+
+
 def analyze(case, root):
     """Объединяет факт запуска, телеметрию безопасности и качество прогноза."""
     result = dict(case)
@@ -173,6 +210,7 @@ def analyze(case, root):
                               if audited else None)
     plans = read_csv(path/'planning.csv')
     timings = [float(p['seconds']) for p in plans]
+    result.update(replanning_metrics(path,plans))
     result['planning_attempts'] = len(plans)
     result['successful_plans'] = sum(p['success']=='True' for p in plans)
     result['planning_reasons'] = {reason:sum(p.get('reason')==reason for p in plans)
@@ -213,7 +251,8 @@ def plots(runs, out):
         axis.set_xlabel(label)
         axis.grid(axis='x',alpha=.3)
     fig.tight_layout()
-    fig.savefig(out/'navigation.png',dpi=150)
+    fig.savefig(out/'navigation.png',dpi=300)
+    fig.savefig(out/'navigation.svg')
     plt.close(fig)
     for scene in sorted({r['scene'] for r in usable}):
         fig,axis = plt.subplots(figsize=(7,4))
@@ -233,14 +272,15 @@ def plots(runs, out):
             axis.legend()
             axis.grid(alpha=.3)
             fig.tight_layout()
-            fig.savefig(out/f'{scene}_rmse.png',dpi=150)
+            fig.savefig(out/f'{scene}_rmse.png',dpi=300)
+            fig.savefig(out/f'{scene}_rmse.svg')
         plt.close(fig)
 
 
 def write_prediction_table(results, output):
     """Places each object and forecast horizon on a separate row."""
     columns = ('scene','method','seed','attempt','summary','object_id','horizon_seconds',
-               'samples','rmse_m','ade_3s_m','fde_3s_m')
+               'samples','mae_m','rmse_m','ade_3s_m','fde_3s_m')
     with output.open('w',newline='') as stream:
         writer = csv.writer(stream)
         writer.writerow(columns)
@@ -248,7 +288,7 @@ def write_prediction_table(results, output):
             trial = [run['scene'],run['method'],run['seed'],run.get('attempt',1),run['summary']]
             for name,metrics in run.get('predictions',{}).items():
                 for h,entry in metrics['horizons'].items():
-                    writer.writerow(trial+[name,h,entry['count'],entry['rmse'],
+                    writer.writerow(trial+[name,h,entry['count'],entry['mae'],entry['rmse'],
                                            metrics['ade_3s'],metrics['fde_3s']])
 
 
@@ -264,6 +304,8 @@ def main():
             results.extend(analyze(json.loads(line),root.resolve()) for line in manifest)
     (args.output/'comparison.json').write_text(json.dumps(results,indent=2,allow_nan=False))
     fields = ['scene','method','seed','attempt','status','error','infrastructure_error','execute','success','safe_success','time_to_goal','actual_length','replans','waiting_time',
+              'replan_requests','replan_calculated','replan_accepted','replan_rejected','replan_failed',
+              'reaction_request_seconds','reaction_accepted_seconds',
               'planning_attempts','successful_plans','planning_p50','planning_mean','planning_p95','planning_max',
               'expanded_total','prediction_mean','min_static_clearance','min_truth_distance',
               'min_truth_distance_by_object','static_clearance_violations','dynamic_clearance_violations',

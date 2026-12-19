@@ -34,6 +34,11 @@ EVALUATION_HORIZONS = (0., .5, 1., 2., 3.)
 def arguments(number):
     p = argparse.ArgumentParser()
     p.add_argument('--mode', choices=['gazebo', 'real'], default='real')
+    p.add_argument('--diagnostics', action='store_true')
+    p.add_argument('--force-scale', type=float, default=.6)
+    if number == 2:
+        p.add_argument('--stationary-robot', action='store_true')
+        p.add_argument('--observation-duration', type=float, default=30.)
     p.add_argument('--execute', action='store_true')
     for flag in ['zone-confirmed', 'estop-confirmed', 'driver-timeout-confirmed', 'sensor-confirmed']:
         p.add_argument('--'+flag, action='store_true')
@@ -93,6 +98,10 @@ def arguments(number):
     import rospy
 
     a = p.parse_args(rospy.myargv()[1:])
+    if not math.isfinite(a.force_scale) or a.force_scale <= 0.:
+        p.error('--force-scale must be finite and positive')
+    if number == 2 and (not math.isfinite(a.observation_duration) or a.observation_duration <= 0.):
+        p.error('--observation-duration must be finite and positive')
     a.number = number
     if a.scene != 'original' and (number != 4 or a.mode != 'gazebo' or not a.scene_file):
         p.error('configured scenes require Gazebo experiment 4 and --scene-file')
@@ -179,6 +188,19 @@ def make_grid(a):
     return Grid(w,h,a.resolution,data,(xmin,ymin),robot_radius=a.robot_radius+a.max_error), data
 
 
+def write_kalman_diagnostics(log, stamp, track_id, record):
+    log.row('kalman_diagnostics',time=stamp,track_id=track_id,
+            **{name:json.dumps(value) for name,value in record.items()})
+
+
+def force_rows(stamp, track_id, samples):
+    for sample in samples:
+        yield dict(forecast_time=stamp,track_id=track_id,
+                   target_time=sample['target_time'],x=sample['x'],y=sample['y'],
+                   **{key:json.dumps(sample[key]) for key in
+                      ('recovery','repulsion','total_before','total_after')})
+
+
 class Results:
     def __init__(self,a):
         self.root=Path(a.output)/('experiment_%d_'%a.number+datetime.datetime.now().strftime('%Y%m%d_%H%M%S_%f'))
@@ -200,10 +222,17 @@ class Results:
     def save(self,name,value):
         (self.root/(name+'.json')).write_text(json.dumps(value,indent=2,allow_nan=False),encoding='utf-8')
     def row(self,name,**values):
+        self.rows(name,(values,))
+
+    def rows(self,name,values):
+        values = iter(values)
+        first = next(values,None)
+        if first is None:
+            return
         if name not in self.files:
             f=(self.root/(name+'.csv')).open('w',newline='')
-            w=csv.DictWriter(f,fieldnames=list(values)); w.writeheader(); self.files[name]=(f,w)
-        f,w=self.files[name]; w.writerow(values); f.flush()
+            w=csv.DictWriter(f,fieldnames=list(first)); w.writeheader(); self.files[name]=(f,w)
+        f,w=self.files[name]; w.writerow(first); w.writerows(values); f.flush()
     def close(self):
         for f,w in self.files.values(): f.close()
 
@@ -224,7 +253,7 @@ class Runtime:
         self.subs=[rospy.Subscriber(a.odom_topic,Odometry,lambda m:store('odom',m),queue_size=1),
                    rospy.Subscriber(a.tracking_topic,PointStamped,lambda m:store('measurement',m),queue_size=100),
                    rospy.Subscriber('/experiment/truth',PointStamped,lambda m:store('truth',m),queue_size=100)]
-        self.paths={name:rospy.Publisher('/experiment/'+name,RosPath,queue_size=1,latch=True) for name in ('planned','actual','prediction','initial')}
+        self.paths={name:rospy.Publisher('/experiment/'+name,RosPath,queue_size=1,latch=True) for name in ('planned','actual','prediction','initial','previous')}
         self.odom_fault_since = None
         self.audit = None
         self.track_display = None
@@ -367,14 +396,14 @@ class Runtime:
         for t,x,y in route:
             pose=PoseStamped(); pose.header.frame_id=self.a.frame; pose.header.stamp=self.rospy.Time.from_sec(max(0.,t)); pose.pose.position.x=x; pose.pose.position.y=y; pose.pose.orientation.w=1.; msg.poses.append(pose)
         self.paths[name].publish(msg)
-    def plan(self,route,seconds,prediction_used,*,stats=None,publish=True):
+    def plan(self,route,seconds,prediction_used,*,stats=None,publish=True,request_id=None):
         self.plans+=1
         length=sum(math.hypot(b[1]-a[1],b[2]-a[2]) for a,b in zip(route,route[1:]))
         stats = stats or {}
         self.log.row('planning', time=self.rospy.Time.now().to_sec(), plan_id=self.plans,
                      seconds=seconds, length=length, prediction_used=prediction_used,
-                     success=bool(route), reason=stats.get('reason'), expanded=stats.get('expanded'))
-        for t,x,y in route: self.log.row('path',plan_id=self.plans,target_time=t,x=x,y=y)
+                     success=bool(route), request_id=request_id, reason=stats.get('reason'), expanded=stats.get('expanded'))
+        self.log.rows('path',(dict(plan_id=self.plans,target_time=t,x=x,y=y) for t,x,y in route))
         if publish:
             self.publish_path('planned',route)
     def record(self,s,cmd,route,dynamic=None):
@@ -397,7 +426,7 @@ class Runtime:
         if self.guard is not None:
             time.sleep(.1); self.guard.terminate(); self.guard.wait(timeout=5)
         epoch = getattr(self,'execution_epoch',None) or self.epoch
-        summary=dict(success=self.status=='goal_reached',status=self.status,error=error,actual_length=self.length,time_to_goal=(getattr(self,'goal_time',self.rospy.Time.now().to_sec())-epoch) if self.status=='goal_reached' and epoch is not None else None,wall_duration=time.monotonic()-self.started,replans=max(0,self.plans-1),min_dynamic_distance=self.minimum,min_truth_distance=self.minimum_truth,tracking_updates=self.tracking_updates,waiting_time=self.waiting,execute=self.a.execute)
+        summary=dict(success=self.status in ('goal_reached','observation_complete'),status=self.status,error=error,actual_length=self.length,time_to_goal=(getattr(self,'goal_time',self.rospy.Time.now().to_sec())-epoch) if self.status=='goal_reached' and epoch is not None else None,wall_duration=time.monotonic()-self.started,replans=max(0,self.plans-1),min_dynamic_distance=self.minimum,min_truth_distance=self.minimum_truth,tracking_updates=self.tracking_updates,waiting_time=self.waiting,execute=self.a.execute)
         if self.audit is not None:
             summary.update(self.audit.summary())
         summary.update(getattr(self,'navigation_summary',{}))
@@ -608,7 +637,8 @@ class Tracking:
             self.filter = KalmanCV(self.q, self.r)
             self.history.clear()
             dt = None
-        self.estimate = self.filter.update([msg.point.x, msg.point.y], dt)
+        diagnostics = {} if getattr(rt.a,'diagnostics',False) else None
+        self.estimate = self.filter.update([msg.point.x, msg.point.y],dt,diagnostics=diagnostics)
         if dt is not None:
             self.history.append(self.estimate[2:])
         self.forecast = None
@@ -636,6 +666,8 @@ class Tracking:
 
         self.set_status('TRACKING')
 
+        if diagnostics is not None:
+            write_kalman_diagnostics(rt.log,stamp,1,diagnostics)
         rt.tracking_updates += 1
 
         x, y, vx, vy = map(

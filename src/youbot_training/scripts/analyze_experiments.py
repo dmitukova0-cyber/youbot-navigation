@@ -54,6 +54,13 @@ def prediction_metrics(predictions, errors):
     }
 
 
+def save_plot(figure,folder,name):
+    figure.tight_layout()
+    figure.savefig(folder/(name+'.png'),dpi=300)
+    figure.savefig(folder/(name+'.svg'))
+
+
+
 def analyze(root, destination=None):
     import matplotlib
     matplotlib.use('Agg')
@@ -65,7 +72,21 @@ def analyze(root, destination=None):
     out=destination/'plots'; out.mkdir(exist_ok=True)
     timing=read(root,'prediction_timing')
     def save(name):
-        plt.grid(True); plt.legend(); plt.tight_layout(); plt.savefig(out/(name+'.png')); plt.close()
+        plt.grid(True)
+        if plt.gca().get_legend_handles_labels()[0]:
+            plt.legend()
+        save_plot(plt.gcf(),out,name)
+        plt.close()
+
+    expanded = read(root,'astar_expanded')
+    if expanded:
+        fig,axis = plt.subplots()
+        points = axis.scatter(column(expanded,'x'),column(expanded,'y'),
+                              c=column(expanded,'order'),cmap='viridis',marker='s')
+        axis.plot(column(paths,'x'),column(paths,'y'),color='tab:red',label='A*')
+        axis.set(xlabel='x, м',ylabel='y, м',aspect='equal')
+        fig.colorbar(points,ax=axis,label='Порядок раскрытия')
+        save('astar_search')
     if robot:
         plt.figure(); plt.plot(column(robot,'x'),column(robot,'y'),label='robot actual',zorder=10,linewidth=1.8)
         for pid in sorted(set(r['plan_id'] for r in paths),key=int):
@@ -91,7 +112,7 @@ def analyze(root, destination=None):
             axis.plot(column(robot,'time')-epoch,column(robot,key),label='actual robot',color='blue',zorder=10)
             axis.set_ylabel(key+' (m)'); axis.grid(True); axis.legend()
         axes[-1].set_xlabel('time from first robot sample (s)')
-        fig.tight_layout(); fig.savefig(out/'timed_robot_path.png'); plt.close(fig)
+        save_plot(fig,out,'timed_robot_path'); plt.close(fig)
     if plans:
         plt.figure(); plt.plot(column(plans,'time'),column(plans,'seconds'),'o-',label='planning seconds'); save('planning_time')
         plt.figure(); plt.step(column(plans,'time'),column(plans,'plan_id')-1,label='replans'); save('replans')
@@ -224,7 +245,7 @@ def comparison_plots(runs, metrics, output):
         rows=[(label,m[key]) for label,m in zip(labels,metrics) if m.get(key) is not None]
         if rows:
             plt.figure(); plt.bar(*zip(*rows)); plt.ylabel(key); plt.tight_layout()
-            plt.savefig(output/(key+'.png')); plt.close()
+            save_plot(plt.gcf(),output,key); plt.close()
     fig, axes = plt.subplots(2, 1, sharex=True)
     xy, ax_xy = plt.subplots()
     error, ax_error = plt.subplots()
@@ -260,8 +281,7 @@ def comparison_plots(runs, metrics, output):
             for axis in figure.axes:
                 axis.grid()
                 axis.legend()
-            figure.tight_layout()
-            figure.savefig(output/(name+'.png'))
+            save_plot(figure,output,name)
         plt.close(figure)
 
 

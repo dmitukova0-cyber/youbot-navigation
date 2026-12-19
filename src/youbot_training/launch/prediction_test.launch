@@ -16,18 +16,37 @@
   <arg name="start_simulation" default="true"/>
   <arg name="gui" default="true"/>
   <arg name="fixed_frame" default="youbot/odom"/>
-  <include file="$(find youbot_training)/launch/linear_prediction.launch">
-    <arg name="start_simulation" value="$(arg start_simulation)"/>
+  <arg name="diagnostics" default="false"/>
+  <arg name="force_scale" default="0.6"/>
+  <arg name="rviz" default="false"/>
+  <arg name="diagnostic_output" default="$(env HOME)/catkin_ws/experiments_UIRS/06_potential_moving/data"/>
+  <include if="$(arg start_simulation)" file="$(find youbot_training)/launch/experiment_gazebo.launch">
     <arg name="gui" value="$(arg gui)"/>
-    <arg name="fixed_frame" value="$(arg fixed_frame)"/>
-    <arg name="youbot_model" value="$(find youbot_description)/robots/youbot_base.urdf.xacro"/>
   </include>
+  <node if="$(arg start_simulation)" pkg="youbot_training" type="experiment_scene.py"
+        name="potential_scene" output="screen"
+        args="--experiment 2 --mode gazebo --motion-scenario near_wall --object-speed 0.12
+              --frame $(arg fixed_frame) --output $(arg diagnostic_output)">
+    <param name="synthetic_measurements" value="false"/>
+  </node>
+  <node pkg="youbot_training" type="lidar_object_tracker.py" name="potential_lidar">
+    <param name="fixed_frame" value="$(arg fixed_frame)"/>
+    <rosparam param="roi">[0.5, 1.5, -2.0, 2.0]</rosparam>
+  </node>
+  <node if="$(arg start_simulation)" pkg="youbot_training" type="gazebo_object_tracker.py" name="potential_truth">
+    <param name="model_name" value="experiment_person"/>
+    <param name="fixed_frame" value="$(arg fixed_frame)"/>
+    <remap from="/tracked_object/position" to="/experiment/truth"/>
+  </node>
   <node pkg="youbot_training" type="kalman_predictor.py" name="kalman_predictor" output="screen">
     <param name="fixed_frame" value="$(arg fixed_frame)"/>
     <param name="prediction_horizon" value="$(arg prediction_horizon)"/>
   </node>
   <node if="$(eval arg('prediction_method') == 'potential')"
         pkg="youbot_training" type="potential_predictor.py" name="potential_predictor" output="screen">
+    <param name="diagnostics" value="$(arg diagnostics)"/>
+    <param name="force_scale" value="$(arg force_scale)"/>
+    <param name="diagnostic_output" value="$(arg diagnostic_output)"/>
     <param name="prediction_step" value="$(arg prediction_step)"/>
     <param name="repulsive_gain" value="$(arg repulsive_gain)"/>
     <param name="influence_distance" value="$(arg influence_distance)"/>
@@ -43,4 +62,6 @@
     <param name="max_measurement_age" value="$(arg max_measurement_age)"/>
     <param name="fixed_frame" value="$(arg fixed_frame)"/>
   </node>
+  <node if="$(arg rviz)" pkg="rviz" type="rviz" name="rviz"
+        args="-d $(find youbot_training)/config/experiments.rviz"/>
 </launch>

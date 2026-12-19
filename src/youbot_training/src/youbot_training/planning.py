@@ -105,10 +105,17 @@ def reconstruct(parent,state):
     return path[::-1]
 
 # классический алгоритм A*
-def astar(grid,start,goal,max_expansions=200000):
+def astar(grid,start,goal,max_expansions=200000,*,stats=None,expanded_nodes=None):
 
-    if not grid.free(start) or not grid.free(goal): 
-        return []
+    expanded = 0
+
+    def result(reason, path):
+        if stats is not None:
+            stats.update(reason=reason,expanded=expanded)
+        return path
+
+    if not grid.free(start) or not grid.free(goal):
+        return result('blocked_endpoint',[])
 
     def h(p):
         return math.hypot(
@@ -116,7 +123,7 @@ def astar(grid,start,goal,max_expansions=200000):
             p[1]-goal[1]
         )*grid.res
 
-    queue = [(h(start),0.,start)]; costs={start:0.}; parent={}; expanded=0
+    queue = [(h(start),0.,start)]; costs={start:0.}; parent={}
 
     while queue and expanded<max_expansions:
         _,g,current=heapq.heappop(queue)
@@ -125,8 +132,10 @@ def astar(grid,start,goal,max_expansions=200000):
             continue
 
         if current==goal: 
-            return reconstruct(parent,current)
+            return result('success',reconstruct(parent,current))
         expanded+=1
+        if expanded_nodes is not None:
+            expanded_nodes.append((current,g))
 
         for nxt,length in grid.neighbours(current):
             ng=g+length
@@ -134,7 +143,7 @@ def astar(grid,start,goal,max_expansions=200000):
             if ng+1e-9<costs.get(nxt,float("inf")):
                 costs[nxt]=ng; parent[nxt]=current
                 heapq.heappush(queue,(ng+h(nxt),ng,nxt))
-    return []
+    return result('expansion_limit' if queue else 'frontier_exhausted',[])
 
 # движение препятствий
 class Trajectory:

@@ -138,22 +138,27 @@ class KalmanCV:
     # ПРОГНОЗ С ОБНОВЛЕНИЕМ СОСТОЯНИЯ
     # =====================================
 
-    def predict(self, dt):
+    def predict(self, dt, *, diagnostics=None):
 
         self.x, self.P = self.forecast(dt)
-
+        if diagnostics is not None:
+            diagnostics.update(state_prior=self.x.tolist(),p_prior=self.P.tolist())
         return self.x.copy()
 
     # =====================================
     # КОРРЕКЦИЯ ПО ИЗМЕРЕНИЮ
     # =====================================
 
-    def correct(self, position):
+    def correct(self, position, *, diagnostics=None):
 
         z = self.validate_position(position)
 
         if self.x is None:
-            return self.initialize(z)
+            estimate = self.initialize(z)
+            if diagnostics is not None:
+                diagnostics.update(state_prior=None,p_prior=None,gain=None,innovation=None,
+                                   state_posterior=estimate.tolist(),p_posterior=self.P.tolist())
+            return estimate
 
         R = self.r * np.eye(2)
 
@@ -170,6 +175,9 @@ class KalmanCV:
         ).T
 
         innovation = z - self.H @ self.x
+        if diagnostics is not None:
+            diagnostics.update(state_prior=self.x.tolist(),p_prior=self.P.tolist(),
+                               gain=K.tolist(),innovation=innovation.tolist())
 
         self.x = self.x + K @ innovation
 
@@ -185,18 +193,20 @@ class KalmanCV:
             self.P + self.P.T
         ) / 2
 
+        if diagnostics is not None:
+            diagnostics.update(state_posterior=self.x.tolist(),p_posterior=self.P.tolist())
         return self.x.copy()
 
     # =====================================
     # ПОЛНЫЙ ЦИКЛ ФИЛЬТРАЦИИ
     # =====================================
 
-    def update(self, position, dt=None):
+    def update(self, position, dt=None, *, diagnostics=None):
 
         z = self.validate_position(position)
 
         if self.x is None:
-            return self.initialize(z)
+            return self.correct(z,diagnostics=diagnostics)
 
         if (
             dt is None
@@ -209,7 +219,7 @@ class KalmanCV:
 
         self.predict(dt)
 
-        return self.correct(z)
+        return self.correct(z,diagnostics=diagnostics)
 
     # =====================================
     # НЕОПРЕДЕЛЁННОСТЬ КООРДИНАТ
@@ -355,13 +365,13 @@ class PotentialForcePredictor:
             return x/length*magnitude, y/length*magnitude
         return x, y
 
-    def repulsion(self, point, obstacles):
+    def repulsion(self, point, obstacles, *, components=None):
         """Отрицательный градиент потенциала по зазору от оболочки объекта."""
         ax = ay = 0.
         if obstacles is None or self.repulsive_gain == 0.:
             return ax, ay
         d0 = self.influence_distance
-        for distance, nx, ny in obstacles.distances(point):
+        for source,(distance,nx,ny) in enumerate(obstacles.distances(point),1):
             gap = distance-self.object_radius
             if gap < d0:
                 d = max(gap, .02*d0, 1e-6)
@@ -372,6 +382,10 @@ class PotentialForcePredictor:
                 strength = min(strength, self.max_object_acceleration)
                 ax += nx*strength
                 ay += ny*strength
+                if components is not None:
+                    components.append(dict(source=source,gap=gap,normal=(nx,ny),
+                                           source_position=(point[0]-distance*nx,point[1]-distance*ny),
+                                           acceleration=(nx*strength,ny*strength)))
         return ax, ay
 
     def segment_clear(self, obstacles, start, end, clearance, end_clearance):
@@ -388,7 +402,7 @@ class PotentialForcePredictor:
         return (self.segment_clear(obstacles, start, middle, clearance, dm)
                 and self.segment_clear(obstacles, middle, end, dm, end_clearance))
 
-    def predict(self, state, stamp, horizon, obstacles=None, desired=None):
+    def predict(self, state, stamp, horizon, obstacles=None, desired=None, *, diagnostics=None):
         """Возвращает (абсолютное время, x, y), не изменяя состояние фильтра."""
         state = tuple(map(float, state))
         if len(state) != 4 or not all(math.isfinite(v) for v in (*state, stamp, horizon)):
@@ -428,11 +442,17 @@ class PotentialForcePredictor:
                 h = dt/substeps
                 previous = (x, y)
                 old_clearance = clearance
-                for _ in range(substeps):
-                    ax, ay = self.repulsion((x, y), obstacles)
+                for j in range(substeps):
+                    components = [] if diagnostics is not None else None
+                    ax, ay = self.repulsion((x,y),obstacles,components=components)
                     tau = self.relaxation_time
-                    ax, ay = self.limit(ax+(ux-vx)/tau, ay+(uy-vy)/tau,
-                                        self.max_object_acceleration)
+                    recovery = (ux-vx)/tau,(uy-vy)/tau
+                    total = ax+recovery[0],ay+recovery[1]
+                    ax, ay = self.limit(*total,self.max_object_acceleration)
+                    if diagnostics is not None:
+                        diagnostics(dict(target_time=stamp+elapsed+j*h,x=x,y=y,
+                                         recovery=recovery,repulsion=components,
+                                         total_before=total,total_after=(ax,ay)))
                     vx, vy = self.limit(vx+h*ax, vy+h*ay, self.max_object_speed)
                     nx, ny = x+h*vx, y+h*vy
                     if not all(math.isfinite(v) for v in (nx, ny)):

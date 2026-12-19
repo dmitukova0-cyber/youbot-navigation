@@ -10,7 +10,8 @@ from youbot_training.scene_speed import speed_motion
 
 SCENES = ('original', 'near_wall', 'corridor', 'multi_static', 'two_dynamic',
           'multi_dynamic', 'complex', 'occlusion', 'replanning', 'head_on', 'multi_head_on',
-          'overtaking', 'variable_speed', 'mixed_traffic', 'corridor_head_on')
+          'overtaking', 'variable_speed', 'mixed_traffic', 'corridor_head_on',
+          'sudden_crossing', 'sudden_multi_crossing', 'unexpected_turn')
 OBJECT_SIDE = .4
 COLORS = ((.86, .22, .20), (.15, .66, .32), (.83, .55, .10), (.55, .36, .86))
 

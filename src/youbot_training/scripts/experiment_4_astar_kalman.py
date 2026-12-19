@@ -200,6 +200,10 @@ class Search:
     omitted_departing_track: bool = False
     moving_handoff: bool = False
     track_ids: tuple = ()
+    requested_forecasts: tuple = ()
+    requested_position: tuple = ()
+    previous_plan_id: int = 0
+    plan_id: int = None
 
 
 class Navigation:
@@ -394,7 +398,27 @@ class Navigation:
         self.search = Search(self.number,now,start,anchor,trigger,change,self.tracking.manager.stamp,
                              stop,self.worker.submit(search),track_ids=track_ids,
                              omitted_departing_track=len(obstacles)<len(forecasts),moving_handoff=continues)
+        if getattr(self.a,'diagnostics',False):
+            self.search.requested_forecasts = tuple((key,forecasts[key]) for key in track_ids)
+            self.search.requested_position = position
+            self.search.previous_plan_id = self.rt.active_plan_id
         self.log_search('requested',now)
+
+    def save_snapshot(self,phase,stamp,position,previous_plan_id,forecast_stamp,forecasts):
+        request_id,plan_id = self.search.number,self.search.plan_id
+        self.rt.log.row('plan_snapshots',request_id=request_id,plan_id=plan_id,phase=phase,
+                        time=stamp,robot_x=position[0],robot_y=position[1],
+                        previous_plan_id=previous_plan_id,forecast_stamp=forecast_stamp,
+                        obstacle_count=len(forecasts))
+        self.rt.log.rows('plan_forecasts',(
+            dict(request_id=request_id,plan_id=plan_id,phase=phase,track_id=track_id,
+                 target_time=t,x=x,y=y,margin=obj.margin,departure_margin=obj.departure_margin)
+            for track_id,obj in forecasts for t,x,y in obj.samples))
+
+    def save_search_snapshot(self,task):
+        if task.requested_position:
+            self.save_snapshot('search',task.requested,task.requested_position,task.previous_plan_id,
+                               task.forecast_stamp,task.requested_forecasts)
 
     def log_search(self,event,now,reason='',deviation=None):
         task = self.search
@@ -408,7 +432,7 @@ class Navigation:
                         velocity_change_m_s=task.changes['velocity_change'],
                         seconds=task.seconds,expanded=result.get('expanded'),
                         path_length=path_length(task.candidate.samples) if task.candidate else None,
-                        path_deviation=deviation,plan_id=self.rt.plans)
+                        path_deviation=deviation,plan_id=task.plan_id)
 
     def reject(self,now,reason,failed=False):
         if self.search.trigger in ('new_obstacle','predicted_conflict','unsafe_hold'):
@@ -430,8 +454,10 @@ class Navigation:
                     task.stop.set()
                 return
             route,task.stats,task.seconds = task.future.result()
-            self.rt.plan(route,task.seconds,bool(forecasts) and not self.a.no_prediction,
-                         stats=task.stats,publish=False)
+            self.rt.plan(route,task.seconds,bool(task.track_ids) and not self.a.no_prediction,
+                         stats=task.stats,publish=False,request_id=task.number)
+            task.plan_id = self.rt.plans
+            self.save_search_snapshot(task)
             if len(route)<2:
                 self.reject(now,task.stats['reason'],failed=True)
                 return
@@ -489,9 +515,19 @@ class Navigation:
                 return
         deviation = (max(path_error(p[1],p[2],self.active.samples) for p in candidate.samples)
                      if self.active is not None else None)
-        self.install(candidate,now,deviation)
+        validation = None
+        if getattr(self.a,'diagnostics',False):
+            validation = position,tuple((key,obj) for key,obj in forecasts.items()
+                                         if obj in candidate_obstacles)
+        self.install(candidate,now,deviation,validation=validation)
 
-    def install(self,candidate,now,deviation=None):
+    def install(self,candidate,now,deviation=None,*,validation=None):
+        if validation is not None:
+            position,forecasts = validation
+            self.save_snapshot('acceptance',now,position,self.rt.active_plan_id,
+                               self.tracking.manager.stamp,forecasts)
+        if self.active is not None:
+            self.rt.publish_path('previous',self.active.samples)
         self.active = candidate
         self.accepted += 1
         self.recovery_requested = False
@@ -528,8 +564,17 @@ class Navigation:
                       track_ids=tuple(sorted(forecasts)))
         self.search = task
         self.log_search('requested',now)
-        self.rt.plan(route,task.seconds,not self.a.no_prediction,stats=stats,publish=False)
-        self.install(task.candidate,now)
+        self.rt.plan(route,task.seconds,bool(forecasts) and not self.a.no_prediction,stats=stats,
+                     publish=False,request_id=task.number)
+        task.plan_id = self.rt.plans
+        validation = None
+        if getattr(self.a,'diagnostics',False):
+            task.requested_forecasts = tuple(forecasts.items())
+            task.requested_position = position
+            task.previous_plan_id = self.rt.active_plan_id
+            self.save_search_snapshot(task)
+            validation = position,task.requested_forecasts
+        self.install(task.candidate,now,validation=validation)
         return True
 
     def route_turn(self,yaw,velocity,position,now):

@@ -1,4 +1,7 @@
 <launch>
+  <arg name="diagnostics" default="false"/>
+  <arg name="diagnostics_flag" value="$(eval '--diagnostics' if arg('diagnostics') else '')"/>
+  <arg name="force_scale" default="0.6"/>
   <arg name="scene" default="replanning"/>
   <arg name="lidar_layout" default="front"/>
   <arg name="scene_file" default="$(find youbot_training)/config/scenes.json"/>
@@ -179,7 +182,7 @@
           --frame youbot/odom
           --tracking-topic /experiment/measurement
           $(arg execute_flag)
-          $(arg baseline_flag)"
+          $(arg baseline_flag) $(arg diagnostics_flag) --force-scale $(arg force_scale)"
         output="screen"/>
 
   <node pkg="topic_tools" type="throttle" name="experiment_state_throttle"

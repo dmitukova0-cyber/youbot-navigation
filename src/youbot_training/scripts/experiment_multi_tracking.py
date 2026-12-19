@@ -7,7 +7,10 @@ import tf2_ros
 
 from geometry_msgs.msg import PoseArray
 
-from experiment_common import EVALUATION_HORIZONS, physical_geometry, potential_parameters, selected_method
+from experiment_common import (
+    EVALUATION_HORIZONS, force_rows, physical_geometry, potential_parameters,
+    selected_method, write_kalman_diagnostics,
+)
 from youbot_training.prediction import PotentialForcePredictor
 from youbot_training.replanning import bounded_prediction
 from youbot_training.scenes import disc_observed_clear
@@ -31,6 +34,7 @@ class MultiTracking:
         self.accepted_frame = None
         self.stamp = None
         self.cache = {}
+        self.force_samples = {}
         self.clear_count = {}
         self.clear_stamp = None
         self.status = 'LOST'
@@ -68,14 +72,16 @@ class MultiTracking:
             self.accepted_frame = entry
             points = [(p.position.x,p.position.y) for p in msg.poses]
             started = time.perf_counter()
-            self.manager.update(stamp,points)
+            diagnostics = {} if getattr(self.rt.a,'diagnostics',False) else None
+            self.manager.update(stamp,points,diagnostics=diagnostics)
             for track_id in self.cache.keys()-self.manager.tracks.keys():
                 del self.cache[track_id]
+                self.force_samples.pop(track_id,None)
             self.stamp = stamp if self.manager.tracks else None
             for track in self.manager.tracks.values():
                 if track.stamp == stamp:
                     self.clear_count.pop(track.id,None)
-            self.record_measurements(stamp,time.perf_counter()-started)
+            self.record_measurements(stamp,time.perf_counter()-started,diagnostics)
             if len(self.manager.tracks) == 1:
                 track = next(iter(self.manager.tracks.values()))
                 route = self.full(track)
@@ -107,10 +113,16 @@ class MultiTracking:
             return entry[1]
         span = max(8.,self.rt.a.horizon)+max(3.,self.rt.a.lead)+1.2
         started = time.perf_counter()
-        route = track.future(track.stamp,track.stamp+span,self.method,self.model,self.static,self.preference)
+        samples = [] if getattr(self.rt.a,'diagnostics',False) and self.method == 'potential' else None
+        route = track.future(track.stamp,track.stamp+span,self.method,self.model,self.static,self.preference,
+                             diagnostics=None if samples is None else samples.append)
+        seconds = time.perf_counter()-started
+        if samples:
+            self.force_samples[track.id] = samples[0]
+            self.rt.log.rows('potential_forces',force_rows(track.stamp,track.id,samples))
         self.cache[track.id] = track.stamp,route
         self.rt.log.row('prediction_timing',time=track.stamp,track_id=track.id,
-                        seconds=time.perf_counter()-started,prediction_method=self.method,
+                        seconds=seconds,prediction_method=self.method,
                         coverage_seconds=span,samples=len(route.samples))
         return route
 
@@ -177,16 +189,19 @@ class MultiTracking:
                 # Область подтверждена свободной. Старый ID больше не участвует в ассоциации.
                 self.manager.tracks.pop(track.id)
                 self.cache.pop(track.id,None)
+                self.force_samples.pop(track.id,None)
                 self.clear_count.pop(track.id,None)
                 self.last_track_status.pop(track.id,None)
                 self.rt.log.row('track_status',time=now,track_id=track.id,status='OBSERVED_CLEAR',
                                 last_measurement=track.stamp,margin=0.)
 
-    def record_measurements(self, stamp, seconds):
+    def record_measurements(self, stamp, seconds, diagnostics=None):
         """Регистрирует измерения и ошибки горизонтов по анонимным ID."""
         for track in self.manager.tracks.values():
             if track.stamp != stamp:
                 continue
+            if diagnostics is not None and track.id in diagnostics:
+                write_kalman_diagnostics(self.rt.log,stamp,track.id,diagnostics[track.id])
             self.rt.tracking_updates += 1
             x,y,vx,vy = track.state
             mx,my = track.measurement
@@ -214,4 +229,9 @@ class MultiTracking:
                 futures[self.method] = self.route(track,self.now+4.).samples
             objects.append((track.id,state,measurement,track.status(stamp),futures,
                             self.prediction_margin(track,stamp)))
-        self.rt.track_display.publish(stamp,objects)
+        if self.force_samples:
+            forces = {track.id:self.force_samples[track.id] for track in self.manager.tracks.values()
+                      if track.stamp==stamp and track.id in self.force_samples}
+            self.rt.track_display.publish(stamp,objects,forces=forces)
+        else:
+            self.rt.track_display.publish(stamp,objects)

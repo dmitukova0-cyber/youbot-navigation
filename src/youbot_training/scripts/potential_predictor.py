@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """ROS-адаптер прогноза объекта с отталкиванием от статической карты."""
 from collections import deque
+import csv
+import json
+from pathlib import Path
+from tempfile import mkdtemp
 import math
 import threading
 import time
@@ -10,7 +14,13 @@ import tf
 import tf2_geometry_msgs  # Регистрация PointStamped в TF2.
 import tf2_ros
 from geometry_msgs.msg import PointStamped, PoseStamped, TwistStamped
-from nav_msgs.msg import OccupancyGrid, Path
+from nav_msgs.msg import OccupancyGrid, Path as RosPath
+from visualization_msgs.msg import MarkerArray
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from experiment_common import force_rows
+from experiment_display import force_markers
 from youbot_training.prediction import (
     KalmanCV, POTENTIAL_DEFAULTS, PotentialForcePredictor, StaticObstacles,
     preferred_velocity,
@@ -29,6 +39,16 @@ class PotentialPredictor:
         self.max_gap = float(rospy.get_param('~max_measurement_gap', 1.))
         self.max_age = float(rospy.get_param('~max_measurement_age', .5))
         self.preference = rospy.get_param('~preferred_velocity', 'mean')
+        self.force_file = None
+        if rospy.get_param('~diagnostics', False):
+            self.force_scale = float(rospy.get_param('~force_scale', .6))
+            if not math.isfinite(self.force_scale) or self.force_scale <= 0.:
+                raise ValueError('force scale must be finite and positive')
+            root = Path(rospy.get_param('~diagnostic_output')).expanduser()
+            root.mkdir(parents=True,exist_ok=True)
+            self.force_file = Path(mkdtemp(prefix='potential_',dir=root))/'potential_forces.csv'
+            self.force_pub = rospy.Publisher('/experiment/potential_forces',MarkerArray,queue_size=1)
+            rospy.loginfo('Potential diagnostics: %s',self.force_file.parent)
         if (not self.frame or self.preference not in ('current', 'mean')
                 or not all(math.isfinite(v) and v > 0.
                            for v in (self.horizon, self.max_gap, self.max_age))):
@@ -46,7 +66,7 @@ class PotentialPredictor:
         prefix = '/prediction/potential/'
         self.position_pub = rospy.Publisher(prefix+'position', PointStamped, queue_size=10)
         self.velocity_pub = rospy.Publisher(prefix+'velocity', TwistStamped, queue_size=10)
-        self.path_pub = rospy.Publisher(prefix+'path', Path, queue_size=10)
+        self.path_pub = rospy.Publisher(prefix+'path', RosPath, queue_size=10)
         self.map_sub = rospy.Subscriber(rospy.get_param('~map_topic', '/map'),
                                         OccupancyGrid, self.update_map, queue_size=1)
         self.measurement_sub = rospy.Subscriber(
@@ -76,11 +96,19 @@ class PotentialPredictor:
         with self.lock:
             self.obstacles = obstacles
             self.invalidate()
+            if self.force_file is not None and obstacles is not None:
+                c,s = obstacles.cos,obstacles.sin
+                ox,oy = obstacles.origin
+                polygons = [[[ox+c*x-s*y,oy+s*x+c*y] for x,y in
+                             ((a,b),(d,b),(d,e),(a,e))]
+                            for group in obstacles.components for a,b,d,e in group]
+                self.force_file.with_name('metadata.json').write_text(
+                    json.dumps(dict(map_polygons=polygons)),encoding='utf-8')
 
     def invalidate(self):
         """Отзывает путь при потере данных с исходной меткой измерения."""
         if self.active:
-            path = Path()
+            path = RosPath()
             path.header.frame_id = self.frame
             path.header.stamp = self.stamp
             self.path_pub.publish(path)
@@ -142,9 +170,11 @@ class PotentialPredictor:
             desired = preferred_velocity(state[2:], self.history, self.preference)
             if self.obstacles is None:
                 rospy.logwarn_throttle(5., 'Potential predictor: no usable map; static interaction disabled')
+            forces = [] if self.force_file is not None else None
             try:
                 # Отсчёт в модели относительный. ROS Time сохраняет исходные наносекунды.
-                samples = self.model.predict(state, 0., self.horizon, self.obstacles, desired)
+                samples = self.model.predict(state,0.,self.horizon,self.obstacles,desired,
+                                             diagnostics=None if forces is None else forces.append)
             except ValueError as exc:
                 self.invalidate()
                 rospy.logwarn_throttle(2., 'Potential prediction rejected: %s', exc)
@@ -153,6 +183,22 @@ class PotentialPredictor:
                 self.invalidate()
                 return
             self.publish(state, samples)
+            if forces:
+                self.publish_diagnostics(stamp.to_sec(),forces)
+
+    def publish_diagnostics(self,stamp,forces):
+        for sample in forces:
+            sample['target_time'] += stamp
+        rows = iter(force_rows(stamp,1,forces))
+        first = next(rows)
+        new_file = not self.force_file.exists()
+        with self.force_file.open('a',newline='') as stream:
+            writer = csv.DictWriter(stream,fieldnames=first)
+            if new_file:
+                writer.writeheader()
+            writer.writerow(first)
+            writer.writerows(rows)
+        self.force_pub.publish(force_markers(rospy,self.frame,stamp,{1:forces[0]},self.force_scale))
 
     def publish(self, state, samples):
         """Присваивает оценке и пути метку принятого измерения."""
@@ -162,7 +208,7 @@ class PotentialPredictor:
         vel = TwistStamped()
         vel.header = pos.header
         vel.twist.linear.x, vel.twist.linear.y = state[2:]
-        path = Path()
+        path = RosPath()
         path.header = pos.header
         for offset, x, y in samples:
             pose = PoseStamped()

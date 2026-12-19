@@ -27,6 +27,24 @@ Visualization Manager:
       Topic: /experiment/initial
       Enabled: true
       Color: 70; 205; 255
+    - Class: rviz/Path
+      Name: Previous route
+      Topic: /experiment/previous
+      Enabled: true
+      Color: 205; 110; 255
+    - Class: rviz/Marker
+      Name: A* expansion order
+      Marker Topic: /experiment/astar_search
+      Enabled: true
+    - Class: rviz/MarkerArray
+      Name: Potential acceleration
+      Marker Topic: /experiment/potential_forces
+      Enabled: true
+    - Class: rviz/Path
+      Name: Standalone potential forecast
+      Topic: /prediction/potential/path
+      Enabled: true
+      Color: 255; 185; 70
     - Class: rviz/MarkerArray
       Name: Navigation state
       Marker Topic: /experiment/navigation_marker
