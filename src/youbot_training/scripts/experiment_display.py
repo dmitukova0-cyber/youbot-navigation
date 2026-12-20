@@ -70,10 +70,17 @@ class ExperimentDisplay:
         text.text = f'{state} | {method} | replans {replans}'
         self.nav.publish(MarkerArray([text]))
 
-    def publish(self, stamp, records, *, forces=None):
+    def delete_marker(self,stamp,namespace,index):
+        marker = self.marker(stamp,namespace,index,Marker.POINTS,(0.,0.,0.))
+        marker.action = Marker.DELETE
+        return marker
+
+    def publish(self, stamp, records, *, forces=None, removed=()):
         """Публикует слои в общем кадре и цветах стабильных ID."""
-        markers = []
-        forecasts = {method: [] for method in self.paths}
+        markers = [self.delete_marker(stamp,namespace,key) for key in removed
+                   for namespace in ('identity','estimate','velocity','protection','measurement')]
+        forecasts = {method:[self.delete_marker(stamp,method,key) for key in removed]
+                     for method in self.paths}
         for track_id,state,measurement,status,futures,uncertainty in records:
             color = COLORS[(track_id-1)%len(COLORS)]
             x,y,vx,vy = state
@@ -115,9 +122,14 @@ class ExperimentDisplay:
             marker.scale.x = marker.scale.y = .25
             marker.scale.z = .08
             markers.append(marker)
-        if forces and self.forces.get_num_connections():
-            self.forces.publish(force_markers(self.rt.rospy,self.rt.a.frame,stamp,forces,
-                                              self.rt.a.force_scale))
+        if (forces or removed) and self.forces.get_num_connections():
+            arrows = force_markers(self.rt.rospy,self.rt.a.frame,stamp,forces or {},self.rt.a.force_scale)
+            if removed:
+                # The force namespaces vary with each forecast's interactions.
+                clear = self.delete_marker(stamp,'',0)
+                clear.action = Marker.DELETEALL
+                arrows.markers.insert(0,clear)
+            self.forces.publish(arrows)
         self.objects.publish(MarkerArray(markers))
         for method,items in forecasts.items():
             self.paths[method].publish(MarkerArray(items))

@@ -32,6 +32,19 @@ def scenario_position(a, elapsed):
     end_y = direction*2.
     if scenario == 'uniform':
         return x, y+direction*min(abs(end_y-y), speed*elapsed)
+    if scenario == 'variable_speed':
+        speeds = (0.12, 0.22, 0.05, 0.0,
+                  0.18, 0.08, 0.15, 0.0)
+
+        interval = 4.0
+        travel = 0.0
+
+        for i, velocity in enumerate(speeds):
+            dt = min(interval, max(0.0, elapsed - i * interval))
+            travel += velocity * dt
+
+        return x, y + direction * min(abs(end_y - y), travel)
+
     if scenario == 'speed_change':
         # Первые пять секунд движение вдвое медленнее номинального.
         travel = speed*(.5*min(5., elapsed)+1.5*max(0., elapsed-5.))

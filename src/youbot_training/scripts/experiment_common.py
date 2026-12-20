@@ -27,7 +27,7 @@ from youbot_training.real_experiment import path_error
 from youbot_training.scenes import SCENES, read_scene, rectangles, scene_motions
 
 
-SCENARIOS = ('original', 'stationary', 'uniform', 'speed_change', 'turn', 'near_wall', 'occlusion')
+SCENARIOS = ('original', 'stationary', 'uniform', 'speed_change', 'variable_speed', 'turn', 'near_wall', 'occlusion')
 EVALUATION_HORIZONS = (0., .5, 1., 2., 3.)
 
 
