@@ -1,0 +1,42 @@
+<launch>
+
+    <arg name="robot_radius" default="0.40"/>
+    <arg name="test_mode" default="true"/>
+
+    <!-- Построение карты по реальному LiDAR -->
+    <node pkg="youbot_training"
+          type="real_lidar_map.py"
+          name="real_lidar_map"
+          output="screen">
+
+        <param name="test_mode" value="$(arg test_mode)"/>
+
+    </node>
+
+    <!-- Искусственная одометрия -->
+    <node pkg="youbot_training"
+          type="real_static_pose.py"
+          name="real_static_pose"
+          output="screen"/>
+
+    <!-- Визуализация корпуса и TF -->
+    <node pkg="youbot_training"
+          type="real_robot_visualization.py"
+          name="real_robot_visualization"
+          output="screen"/>
+
+    <!-- Классический A* -->
+    <node pkg="youbot_training"
+          type="astar_planner.py"
+          name="astar_planner"
+          output="screen">
+
+        <param name="map_topic" value="/map"/>
+        <param name="odom_topic" value="/real_test/odom"/>
+        <param name="goal_topic" value="/move_base_simple/goal"/>
+        <param name="path_topic" value="/planner/static_path"/>
+        <param name="robot_radius" value="$(arg robot_radius)"/>
+
+    </node>
+
+</launch>
